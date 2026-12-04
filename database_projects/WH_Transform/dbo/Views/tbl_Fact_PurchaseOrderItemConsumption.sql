@@ -47,6 +47,17 @@ select pt.dataareaid CMPNY
 , FG.Commercial_Name FinishedGoodCommercialName
 , dp.Inventory_UoM
 , i.qty
+	, CASE
+         WHEN pl.purchunit = 'lb' THEN 1                                               -- already in LB
+         WHEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) IS NOT NULL THEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor)  -- direct sales-unit -> LB conversion
+         ELSE (case when pl.purchunit = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * i.qty      Qty_LBs
+
+     , CASE
+         WHEN pl.purchunit = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when pl.purchunit = 'lb' then 1 else coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * i.qty      Qty_KGs
 , i.costamountphysical
 -- ===== ADDED: COST/MST-basis conversion of i.costamountphysical (FROM = dle.accountingcurrency) =====
 , CASE WHEN dle.accountingcurrency = 'USD' THEN 1.0 ELSE erCostUSD.ExchangeRate END * i.costamountphysical AS costamountphysical_USD

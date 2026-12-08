@@ -2,12 +2,24 @@ CREATE  OR ALTER     VIEW [dbo].[tbl_Fact_SupplyChain_RAF]
 AS 
 with workcenterdata as
 (
-SELECT DISTINCT pjr.dataareaid
+-- 2026-11-30: one work center per production order. When the chosen operation has more than one job (for example four jobs
+-- on four work centers), the work center of the first job (lowest numprimary) is reported. Before this change every
+-- such order returned one row per work center, and every journal line of the order was repeated that many times.
+SELECT wc.dataareaid
+    ,wc.prodid
+    ,wc.oprnum
+    ,wc.oprpriority
+    ,wc.oprpriority_$label
+    ,wc.wrkctrid
+FROM
+(
+SELECT pjr.dataareaid
     ,pjr.prodid
     ,pjr.oprnum
     ,pjr.oprpriority
     ,pjr.oprpriority_$label
     , pjr.wrkctrid
+    ,ROW_NUMBER() OVER (PARTITION BY pjr.dataareaid, pjr.prodid ORDER BY pjr.numprimary, pjr.wrkctrid) rn
 FROM WH_Raw.dbo.prodroutejob pjr
 JOIN (
     SELECT dataareaid
@@ -24,6 +36,8 @@ JOIN (
         AND pjr.prodid = mpjr.prodid
         AND pjr.oprpriority = mpjr.oprpriority
         AND pjr.oprnum = mpjr.moprnum
+) wc
+WHERE wc.rn = 1
 )
 , details_no_adjustments_no_sold as
 (
@@ -601,7 +615,29 @@ SELECT
     , d.posteddatetime
     , d.PostedDateKey
     , d.QTYGood
+    -- 2026-11-25: added QTYGood_LBs and QTYGood_KGs (unit ITMinv.unitid, same conversion pattern as the existing LBs / KGs columns)
+    , CASE
+        WHEN ITMinv.unitid = 'lb' THEN 1                                               -- already in LB
+        WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct unit -> LB conversion
+        ELSE (case when ITMinv.unitid = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+      END * d.QTYGood      QTYGood_LBs
+    , CASE
+        WHEN ITMinv.unitid = 'kg' THEN 1                                               -- already in KG
+        WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct unit -> KG conversion
+        ELSE (case when ITMinv.unitid = 'lb' then 1 else UOMC_lb.UOMConversionFactor end) * 0.45359237  -- fallback: convert LBs -> KG
+      END * d.QTYGood      QTYGood_KGs
     , d.qtyerror
+    -- 2026-11-25: added qtyerror_LBs and qtyerror_KGs (unit ITMinv.unitid, same conversion pattern as the existing LBs / KGs columns)
+    , CASE
+        WHEN ITMinv.unitid = 'lb' THEN 1                                               -- already in LB
+        WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct unit -> LB conversion
+        ELSE (case when ITMinv.unitid = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+      END * d.qtyerror      qtyerror_LBs
+    , CASE
+        WHEN ITMinv.unitid = 'kg' THEN 1                                               -- already in KG
+        WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct unit -> KG conversion
+        ELSE (case when ITMinv.unitid = 'lb' then 1 else UOMC_lb.UOMConversionFactor end) * 0.45359237  -- fallback: convert LBs -> KG
+      END * d.qtyerror      qtyerror_KGs
     , d.transdate
     , d.TransDateKey
     , d.voucher
@@ -681,3 +717,23 @@ LEFT JOIN (
         ) qrank2
   ON d.CMPNY = qrank2.CMPNY
     AND d.ProdId = qrank2.inventrefid
+
+-- 2026-11-25: item, inventory-unit and unit conversion joins for QTYGood_LBs, QTYGood_KGs, qtyerror_LBs and qtyerror_KGs (inventory unit ITMinv.unitid of d.ItemId). Final SELECT only; the details CTEs are not changed.
+LEFT JOIN WH_Raw.dbo.InventTable ITconv
+  ON d.ItemId = ITconv.itemid
+    AND d.CMPNY = ITconv.dataareaid
+
+LEFT JOIN WH_Raw.dbo.InventTableModule ITMinv
+  ON d.ItemId = ITMinv.itemid
+    AND d.CMPNY = ITMinv.dataareaid
+    AND ITMinv.moduletype = 0
+
+LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_lb
+    ON ITconv.product = UOMC_lb.product
+        AND ITMinv.unitid = UOMC_lb.SYMBOLFROM
+        AND UOMC_lb.SYMBOLTO = 'lb'
+
+LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_kg
+    ON ITconv.product = UOMC_kg.product
+        AND ITMinv.unitid = UOMC_kg.SYMBOLFROM
+        AND UOMC_kg.SYMBOLTO = 'kg'

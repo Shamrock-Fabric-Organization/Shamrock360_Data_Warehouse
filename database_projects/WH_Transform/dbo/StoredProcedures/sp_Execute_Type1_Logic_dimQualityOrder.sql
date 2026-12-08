@@ -50,6 +50,9 @@ BEGIN
 			OR ISNULL(Target.orderstatus, 0) <> ISNULL(Source.orderstatus, 0)
 			OR ISNULL(Target.orderstatus_$label, '') <> ISNULL(Source.orderstatus_$label, '')
 			OR ISNULL(Target.qty, 0) <> ISNULL(Source.qty, 0)
+			-- 2026-11-25: added qty_LBs and qty_KGs to the Type 1 change test
+			OR ISNULL(Target.qty_LBs, 0) <> ISNULL(Source.qty_LBs, 0)
+			OR ISNULL(Target.qty_KGs, 0) <> ISNULL(Source.qty_KGs, 0)
 			OR ISNULL(Target.referencetype, 0) <> ISNULL(Source.referencetype, 0)
 			OR ISNULL(Target.referencetype_$label, '') <> ISNULL(Source.referencetype_$label, '')
 			OR ISNULL(Target.routeid, '') <> ISNULL(Source.routeid, '')
@@ -70,6 +73,9 @@ BEGIN
 		, Source.orderstatus
 		, Source.orderstatus_$label
 		, Source.qty
+		-- 2026-11-25: added qty_LBs and qty_KGs
+		, Source.qty_LBs
+		, Source.qty_KGs
 		, Source.referencetype
 		, Source.referencetype_$label
 		, Source.routeid
@@ -177,6 +183,9 @@ BEGIN
 		, orderstatus
 		, orderstatus_$label
 		, qty
+		-- 2026-11-25: added qty_LBs and qty_KGs
+		, qty_LBs
+		, qty_KGs
 		, referencetype
 		, referencetype_$label
 		, routeid

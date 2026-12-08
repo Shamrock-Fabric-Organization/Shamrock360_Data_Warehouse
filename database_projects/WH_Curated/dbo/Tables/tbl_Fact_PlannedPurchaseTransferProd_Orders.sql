@@ -9,6 +9,8 @@ CREATE TABLE [dbo].[tbl_Fact_PlannedPurchaseTransferProd_Orders] (
 	[reqplanid] varchar(8000) NULL, 
 	[ReqPlanName] varchar(8000) NULL, 
 	[RequirementQuantity] decimal(38,6) NULL, 
+	[RequirementQuantity_LBs] decimal(38,6) NULL, 
+	[RequirementQuantity_KGs] decimal(38,6) NULL, 
 	[Inventory_UoM] varchar(8000) NULL, 
 	[Purchasing_UoM] varchar(8000) NULL, 
 	[Sales_UoM] varchar(8000) NULL, 

@@ -1,6 +1,6 @@
 
 
-CREATE     VIEW [dbo].[vw_stage_NewQualityOrder]
+CREATE OR ALTER    VIEW [dbo].[vw_stage_NewQualityOrder]
 AS
 SELECT [QualityOrderKey]
 	,[CMPNY]
@@ -13,6 +13,9 @@ SELECT [QualityOrderKey]
 	,[orderstatus]
 	,[orderstatus_$label]
 	,[qty]
+	-- 2026-11-25: added qty_LBs and qty_KGs
+	,[qty_LBs]
+	,[qty_KGs]
 	,[referencetype]
 	,[referencetype_$label]
 	,[routeid]
@@ -30,3 +33,4 @@ WHERE NOT EXISTS (
 			AND Target.[CMPNY] = Source.[CMPNY]
 			AND Target.RecordStatus = 1
 		);
+

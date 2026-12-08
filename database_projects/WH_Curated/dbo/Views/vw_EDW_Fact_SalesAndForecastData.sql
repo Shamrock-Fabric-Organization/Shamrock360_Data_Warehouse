@@ -26,6 +26,8 @@ SELECT
     , f.CustomerKey
     , f.HistoricInvoiceCustomerKey
     , f.InvoiceCustomerKey
+    -- 2026-12-04: added CustAcct_EmployeeKey (branch 1, forecast: from tbl_ForecastSales, computed in WH_Transform)
+    , f.CustAcct_EmployeeKey
     , f.HistoricProductKey
     , f.ProductKey
     , f.SiteKey
@@ -116,6 +118,8 @@ SELECT
     , ISNULL(dcc.CustomerKey, -1)     AS CustomerKey                  -- current version of the order account
     , i.InvoiceCustomerKey            AS HistoricInvoiceCustomerKey   -- version in effect when the invoice line was created
     , ISNULL(dicc.CustomerKey, -1)    AS InvoiceCustomerKey           -- current version of the invoice account
+    -- 2026-12-04: added CustAcct_EmployeeKey (branch 2, D365 invoices: carried from mtbl_EDW_Fact_Customer_Invoices)
+    , i.CustAcct_EmployeeKey
     , i.ProductKey                    AS HistoricProductKey           -- version in effect when the invoice line was created
     , ISNULL(dpc.ProductKey, -1)      AS ProductKey                   -- current version of the product
     , i.SiteKey
@@ -177,6 +181,8 @@ SELECT
     , s.CustomerKey
     , s.HistoricInvoiceCustomerKey
     , s.InvoiceCustomerKey
+    -- 2026-12-04: added CustAcct_EmployeeKey (branch 3, legacy actuals: carried from mtbl_EDW_Fact_Sales)
+    , s.CustAcct_EmployeeKey
     , s.HistoricProductKey
     , s.ProductKey
     , s.SiteKey

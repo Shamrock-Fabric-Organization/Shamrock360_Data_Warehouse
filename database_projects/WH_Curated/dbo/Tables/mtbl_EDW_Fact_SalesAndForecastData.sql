@@ -27,6 +27,7 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_SalesAndForecastData](
 	[CustomerKey] [bigint] NOT NULL,
 	[HistoricInvoiceCustomerKey] [bigint] NOT NULL,
 	[InvoiceCustomerKey] [bigint] NOT NULL,
+	[CustAcct_EmployeeKey] [bigint] NULL,
 	[HistoricProductKey] [bigint] NULL,
 	[ProductKey] [bigint] NULL,
 	[SiteKey] [bigint] NOT NULL,

@@ -30,7 +30,13 @@ select CMPNY
 , Inventory_UoM
 , COUNT(Distinct FinishedGoodProductID) NumberFinishedGoods
 , SUM(isnull(qty,0)) remaining_qty
+-- 2026-11-25: remaining_qty_LBs and remaining_qty_KGs: SUM of the row-level qty_LBs and qty_KGs from the inner query. NULL when any row of the group has a quantity and no conversion (no partial sums). remaining_qty itself is unchanged
+, CAST(CASE WHEN SUM(CASE WHEN qty_LBs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(qty_LBs) END AS DECIMAL(38,6)) remaining_qty_LBs
+, CAST(CASE WHEN SUM(CASE WHEN qty_KGs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(qty_KGs) END AS DECIMAL(38,6)) remaining_qty_KGs
 , (QtyOrdered_LBs - SUM(isnull(qty,0))) consumed_qty
+-- 2026-11-25: consumed_qty_LBs and consumed_qty_KGs: QtyOrdered_LBs (already pounds) minus the converted SUM, and QtyOrdered_KGs (already kilograms) minus the converted SUM. NULL when the SUM is NULL or the purchase unit has no conversion. consumed_qty itself is unchanged
+, CAST(QtyOrdered_LBs - CASE WHEN SUM(CASE WHEN qty_LBs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(qty_LBs) END AS DECIMAL(38,6)) consumed_qty_LBs
+, CAST(QtyOrdered_KGs - CASE WHEN SUM(CASE WHEN qty_KGs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(qty_KGs) END AS DECIMAL(38,6)) consumed_qty_KGs
 , CASE WHEN ISNULL(QtyOrdered_LBs, 0) = 0 then NULL ELSE ((SUM(isnull(qty,0))) / QtyOrdered_LBs) END remaining_pct
 , CASE WHEN ISNULL(QtyOrdered_LBs, 0) = 0 then NULL ELSE ((QtyOrdered_LBs - SUM(isnull(qty,0))) / QtyOrdered_LBs) END consumed_pct
 
@@ -122,6 +128,19 @@ from
 		, FG.Commercial_Name FinishedGoodCommercialName
 		, dp.Inventory_UoM
 		, i.qty
+		-- 2026-11-25: added qty_LBs and qty_KGs: i.qty converted at row level from the item's inventory unit dp.Inventory_UoM (the unit of inventtrans.qty), before the SUM in the outer query. 0 when the row has no inventory transaction (as isnull(qty,0) does); NULL when the row has a quantity and no conversion
+		, CASE WHEN i.qty IS NULL THEN 0 ELSE
+			CASE
+				WHEN dp.Inventory_UoM = 'lb' THEN 1                                               -- already in LB
+				WHEN coalesce(UOMC_lb_inv.UOMConversionFactor, UOMC_lb_generic_inv.UOMConversionFactor) IS NOT NULL THEN coalesce(UOMC_lb_inv.UOMConversionFactor, UOMC_lb_generic_inv.UOMConversionFactor)  -- direct unit -> LB conversion
+				ELSE (case when dp.Inventory_UoM = 'kg' then 1 else UOMC_kg_inv.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+			END * i.qty END qty_LBs
+		, CASE WHEN i.qty IS NULL THEN 0 ELSE
+			CASE
+				WHEN dp.Inventory_UoM = 'kg' THEN 1                                               -- already in KG
+				WHEN UOMC_kg_inv.UOMConversionFactor IS NOT NULL THEN UOMC_kg_inv.UOMConversionFactor  -- direct unit -> KG conversion
+				ELSE (case when dp.Inventory_UoM = 'lb' then 1 else coalesce(UOMC_lb_inv.UOMConversionFactor, UOMC_lb_generic_inv.UOMConversionFactor) end) * 0.45359237  -- fallback: convert LBs -> KG
+			END * i.qty END qty_KGs
 		, i.costamountphysical
 		-- ===== ADDED: COST/MST-basis per-row conversion of i.costamountphysical (FROM = dle.accountingcurrency) =====
 		, CASE WHEN dle.accountingcurrency = 'USD' THEN 1.0 ELSE erCostUSD.ExchangeRate END * i.costamountphysical AS costamountphysical_USD
@@ -254,6 +273,22 @@ from
 				AND pl.dataareaid = dp.CMPNY
 				AND dp.RecordStatus=1
 
+		-- 2026-11-25: unit conversion joins for qty_LBs and qty_KGs: inventory unit dp.Inventory_UoM; same layout as the purchase-unit joins above and as the inventory-unit joins in tbl_Fact_PurchaseOrderItemConsumption. One row per product, unit pair: the row count does not change.
+		LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_lb_inv
+		    ON IT.product = UOMC_lb_inv.product
+		        AND dp.Inventory_UoM = UOMC_lb_inv.SYMBOLFROM
+		        AND UOMC_lb_inv.SYMBOLTO = 'lb'
+
+		LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_lb_generic_inv
+		    ON UOMC_lb_generic_inv.product = 0
+		        AND dp.Inventory_UoM = UOMC_lb_generic_inv.SYMBOLFROM
+		        AND UOMC_lb_generic_inv.SYMBOLTO = 'lb'
+
+		LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_kg_inv
+		    ON IT.product = UOMC_kg_inv.product
+		        AND dp.Inventory_UoM = UOMC_kg_inv.SYMBOLFROM
+		        AND UOMC_kg_inv.SYMBOLTO = 'kg'
+
 		LEFT JOIN WH_Transform.dbo.tbl_DIM_Legal_Entity dle
 			ON pl.dataareaid = dle.CMPNY
 				AND dle.RecordStatus=1
@@ -363,3 +398,4 @@ GROUP by CMPNY
 , WarehouseKey
 , PurchaseOrerKey
 , BatchKey
+GO

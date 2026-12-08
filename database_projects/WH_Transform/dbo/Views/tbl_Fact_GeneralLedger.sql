@@ -1,6 +1,3 @@
-
-
-
 CREATE OR ALTER VIEW [dbo].[tbl_Fact_GeneralLedger] AS
 SELECT CASE 
 		WHEN LD.GL_Account IS NULL
@@ -20,7 +17,11 @@ SELECT CASE
 	,CASE WHEN cmp.accountingcurrency = 'USD' THEN 1.0 ELSE erAcctUSD.ExchangeRate END * accountingcurrencyamount AS accountingcurrencyamount_USD
 	,CASE WHEN cmp.accountingcurrency = 'EUR' THEN 1.0 ELSE erAcctEUR.ExchangeRate END * accountingcurrencyamount AS accountingcurrencyamount_EUR
 	,CASE WHEN cmp.accountingcurrency = 'CNY' THEN 1.0 ELSE erAcctCNY.ExchangeRate END * accountingcurrencyamount AS accountingcurrencyamount_CNY
-	,reportingcurrencyamount   -- INTENTIONALLY NOT CONVERTED: already the group reporting currency
+	-- 2026-11-25: removed the note "INTENTIONALLY NOT CONVERTED" from reportingcurrencyamount; the column itself is unchanged and stays in the reporting currency. The three columns below convert it (FROM = cmp.reportingcurrency; rate at gje.accountingdate; 1.0 when the reporting currency is the target; NULL and Rpt_*_Rate_Missing = 1 when no rate exists)
+	,reportingcurrencyamount
+	,CASE WHEN cmp.reportingcurrency = 'USD' THEN 1.0 ELSE erRptUSD.ExchangeRate END * gjae.reportingcurrencyamount AS reportingcurrencyamount_USD
+	,CASE WHEN cmp.reportingcurrency = 'EUR' THEN 1.0 ELSE erRptEUR.ExchangeRate END * gjae.reportingcurrencyamount AS reportingcurrencyamount_EUR
+	,CASE WHEN cmp.reportingcurrency = 'CNY' THEN 1.0 ELSE erRptCNY.ExchangeRate END * gjae.reportingcurrencyamount AS reportingcurrencyamount_CNY
 	,quantity
 	,iscorrection
 	,iscorrection_$label
@@ -77,6 +78,11 @@ SELECT CASE
 	,CASE WHEN cmp.accountingcurrency <> 'USD' AND erAcctUSD.ExchangeRate IS NULL THEN 1 ELSE 0 END AS Acct_USD_Rate_Missing
 	,CASE WHEN cmp.accountingcurrency <> 'EUR' AND erAcctEUR.ExchangeRate IS NULL THEN 1 ELSE 0 END AS Acct_EUR_Rate_Missing
 	,CASE WHEN cmp.accountingcurrency <> 'CNY' AND erAcctCNY.ExchangeRate IS NULL THEN 1 ELSE 0 END AS Acct_CNY_Rate_Missing
+	-- 2026-11-25: Rpt_ audit columns for the reporting-currency conversion: the FROM currency, and rate-missing flags (1 = a non-identity conversion found no rate row)
+	,cmp.reportingcurrency AS Rpt_Source_Currency
+	,CASE WHEN cmp.reportingcurrency <> 'USD' AND erRptUSD.ExchangeRate IS NULL THEN 1 ELSE 0 END AS Rpt_USD_Rate_Missing
+	,CASE WHEN cmp.reportingcurrency <> 'EUR' AND erRptEUR.ExchangeRate IS NULL THEN 1 ELSE 0 END AS Rpt_EUR_Rate_Missing
+	,CASE WHEN cmp.reportingcurrency <> 'CNY' AND erRptCNY.ExchangeRate IS NULL THEN 1 ELSE 0 END AS Rpt_CNY_Rate_Missing
 FROM WH_Raw.dbo.generaljournalaccountentry gjae
 
 JOIN WH_Raw.dbo.generaljournalentry gje
@@ -163,3 +169,21 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erAcctCNY
 	AND convert(date, convert(char(8), gje.accountingdate, 112)) BETWEEN erAcctCNY.validfrom AND erAcctCNY.validto
 	AND erAcctCNY.exchangeratetype = 'Default global rate'
 
+-- 2026-11-25: Reporting-currency basis: FROM = cmp.reportingcurrency (the reporting currency of the legal entity), at the GL accounting date gje.accountingdate, the same date and rate type as the Txn and Acct joins above. Used by reportingcurrencyamount_USD, _EUR and _CNY.
+LEFT JOIN WH_Raw.dbo.vwExchangeRate erRptUSD
+	ON erRptUSD.fromcurrencycode = cmp.reportingcurrency
+	AND erRptUSD.tocurrencycode   = 'USD'
+	AND convert(date, convert(char(8), gje.accountingdate, 112)) BETWEEN erRptUSD.validfrom AND erRptUSD.validto
+	AND erRptUSD.exchangeratetype = 'Default global rate'
+
+LEFT JOIN WH_Raw.dbo.vwExchangeRate erRptEUR
+	ON erRptEUR.fromcurrencycode = cmp.reportingcurrency
+	AND erRptEUR.tocurrencycode   = 'EUR'
+	AND convert(date, convert(char(8), gje.accountingdate, 112)) BETWEEN erRptEUR.validfrom AND erRptEUR.validto
+	AND erRptEUR.exchangeratetype = 'Default global rate'
+
+LEFT JOIN WH_Raw.dbo.vwExchangeRate erRptCNY
+	ON erRptCNY.fromcurrencycode = cmp.reportingcurrency
+	AND erRptCNY.tocurrencycode   = 'CNY'
+	AND convert(date, convert(char(8), gje.accountingdate, 112)) BETWEEN erRptCNY.validfrom AND erRptCNY.validto
+	AND erRptCNY.exchangeratetype = 'Default global rate'

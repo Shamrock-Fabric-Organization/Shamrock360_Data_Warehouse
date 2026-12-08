@@ -1,4 +1,3 @@
-
 CREATE OR ALTER VIEW [dbo].[tbl_Fact_ProductionBatchOrderVariance]
 AS
 WITH ord AS (
@@ -162,6 +161,21 @@ est_key AS (
                THEN b.[oprid] ELSE b.[resource] END AS ResourceDisplay
         , b.[oprnum]          AS OprNum
         , CAST(b.[consumptionconstant] + op.Factor * b.[consumptionvariable] AS DECIMAL(38,16)) AS StdQty
+        -- 2026-11-25: added StdQty_LBs and StdQty_KGs: unit conversion at row level, before the SUM. Item and BOM cost lines only (resource is an item); NULL for every other cost type and where no conversion exists
+        , CAST(CASE WHEN b.[calctype_$label] IN ('Item','BOM') THEN
+            (CASE
+                 WHEN b.[unitid] = 'lb' THEN 1  -- already in LB
+                 WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct unit -> LB
+                 ELSE (CASE WHEN b.[unitid] = 'kg' THEN 1 ELSE UOMC_kg.UOMConversionFactor END) * 2.20462262185  -- fallback: KG -> LB
+             END) * (b.[consumptionconstant] + op.Factor * b.[consumptionvariable])
+          END AS DECIMAL(38,16)) AS StdQty_LBs
+        , CAST(CASE WHEN b.[calctype_$label] IN ('Item','BOM') THEN
+            (CASE
+                 WHEN b.[unitid] = 'kg' THEN 1  -- already in KG
+                 WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct unit -> KG
+                 ELSE (CASE WHEN b.[unitid] = 'lb' THEN 1 ELSE UOMC_lb.UOMConversionFactor END) * 0.45359237  -- fallback: LB -> KG
+             END) * (b.[consumptionconstant] + op.Factor * b.[consumptionvariable])
+          END AS DECIMAL(38,16)) AS StdQty_KGs
         , CAST(b.[costmarkupqty] + CAST(op.ActQty AS DECIMAL(38,16)) * b.[costpriceqty] AS DECIMAL(38,16)) AS StdCost
         , CAST(b.[costmarkupqty] * (1 - op.Factor) AS DECIMAL(38,16)) AS LotSizeVariance
     FROM ord_price AS op
@@ -175,6 +189,19 @@ est_key AS (
     LEFT JOIN WH_Raw.dbo.wrkctrtable AS wc
         ON  wc.[dataareaid] = op.DataAreaId
         AND wc.[wrkctrid]   = b.[resource]
+    -- 2026-11-25: item and unit conversion joins for the _LBs and _KGs columns of the cost lines (the line's own unit b.[unitid]; item b.[resource], Item and BOM lines only). One row per item and one per product, unit pair: the row count does not change.
+    LEFT JOIN WH_Raw.dbo.InventTable AS ITconv
+        ON  ITconv.[itemid]     = b.[resource]
+        AND ITconv.[dataareaid] = op.DataAreaId
+        AND b.[calctype_$label] IN ('Item','BOM')
+    LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion AS UOMC_lb
+        ON  UOMC_lb.product    = ITconv.product
+        AND UOMC_lb.SYMBOLFROM = b.[unitid]
+        AND UOMC_lb.SYMBOLTO   = 'lb'
+    LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion AS UOMC_kg
+        ON  UOMC_kg.product    = ITconv.product
+        AND UOMC_kg.SYMBOLFROM = b.[unitid]
+        AND UOMC_kg.SYMBOLTO   = 'kg'
 ),
 est_raw AS (
     -- COMPUTE key = DisplayKey plus WrkCtrType for Process/Setup/Qty
@@ -185,6 +212,8 @@ est_raw AS (
                  CASE WHEN CalcType IN ('Process','Setup','Qty')
                       THEN CONCAT('|', ISNULL(WrkCtrType,'')) ELSE '' END) AS BucketKey
         , CalcType, CostGroupId, ResourceDisplay, OprNum, StdQty, StdCost, LotSizeVariance
+        -- 2026-11-25: carry the new columns
+        , StdQty_LBs, StdQty_KGs
     FROM est_key
 ),
 est AS (
@@ -200,6 +229,9 @@ est AS (
         , SUM(StdQty)          AS StdQty
         , SUM(StdCost)         AS StdCost
         , SUM(LotSizeVariance) AS LotSizeVariance
+        -- 2026-11-25: bucket sums of the converted quantity; NULL when any Item or BOM line of the bucket has no conversion
+        , CASE WHEN SUM(CASE WHEN CalcType IN ('Item','BOM') AND StdQty_LBs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(StdQty_LBs) END AS StdQty_LBs
+        , CASE WHEN SUM(CASE WHEN CalcType IN ('Item','BOM') AND StdQty_KGs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(StdQty_KGs) END AS StdQty_KGs
     FROM est_raw
     GROUP BY DataAreaId, ProdId, BucketKey
 ),
@@ -237,6 +269,21 @@ act_key AS (
                THEN p.[oprid] ELSE p.[resource] END AS ResourceDisplay
         , p.[oprnum]              AS OprNum
         , p.[realconsump]         AS RealConsump
+        -- 2026-11-25: added RealConsump_LBs and RealConsump_KGs: unit conversion at row level, before the SUM. Item and BOM cost lines only (resource is an item); NULL for every other cost type and where no conversion exists
+        , CAST(CASE WHEN p.[calctype_$label] IN ('Item','BOM') THEN
+            (CASE
+                 WHEN p.[unitid] = 'lb' THEN 1  -- already in LB
+                 WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct unit -> LB
+                 ELSE (CASE WHEN p.[unitid] = 'kg' THEN 1 ELSE UOMC_kg.UOMConversionFactor END) * 2.20462262185  -- fallback: KG -> LB
+             END) * (p.[realconsump])
+          END AS DECIMAL(38,16)) AS RealConsump_LBs
+        , CAST(CASE WHEN p.[calctype_$label] IN ('Item','BOM') THEN
+            (CASE
+                 WHEN p.[unitid] = 'kg' THEN 1  -- already in KG
+                 WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct unit -> KG
+                 ELSE (CASE WHEN p.[unitid] = 'lb' THEN 1 ELSE UOMC_lb.UOMConversionFactor END) * 0.45359237  -- fallback: LB -> KG
+             END) * (p.[realconsump])
+          END AS DECIMAL(38,16)) AS RealConsump_KGs
         , p.[realcostamount]      AS RealCostAmount
         , p.[realcostadjustment]  AS RealCostAdjustment
     FROM ord_price AS op
@@ -252,6 +299,19 @@ act_key AS (
     LEFT JOIN WH_Raw.dbo.wrkctrtable AS wc
         ON  wc.[dataareaid] = op.DataAreaId
         AND wc.[wrkctrid]   = p.[resource]
+    -- 2026-11-25: item and unit conversion joins for the _LBs and _KGs columns of the cost lines (the line's own unit p.[unitid]; item p.[resource], Item and BOM lines only). One row per item and one per product, unit pair: the row count does not change.
+    LEFT JOIN WH_Raw.dbo.InventTable AS ITconv
+        ON  ITconv.[itemid]     = p.[resource]
+        AND ITconv.[dataareaid] = op.DataAreaId
+        AND p.[calctype_$label] IN ('Item','BOM')
+    LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion AS UOMC_lb
+        ON  UOMC_lb.product    = ITconv.product
+        AND UOMC_lb.SYMBOLFROM = p.[unitid]
+        AND UOMC_lb.SYMBOLTO   = 'lb'
+    LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion AS UOMC_kg
+        ON  UOMC_kg.product    = ITconv.product
+        AND UOMC_kg.SYMBOLFROM = p.[unitid]
+        AND UOMC_kg.SYMBOLTO   = 'kg'
 ),
 act_raw AS (
     SELECT
@@ -261,6 +321,8 @@ act_raw AS (
                       THEN CONCAT('|', ISNULL(WrkCtrType,'')) ELSE '' END) AS BucketKey
         , CalcType, CostGroupId, ResourceDisplay, OprNum
         , RealConsump, RealCostAmount, RealCostAdjustment
+        -- 2026-11-25: carry the new columns
+        , RealConsump_LBs, RealConsump_KGs
     FROM act_key
 ),
 act AS (
@@ -276,6 +338,9 @@ act AS (
         , SUM(RealConsump)         AS RealConsump
         , SUM(RealCostAmount)      AS RealCostAmount
         , SUM(RealCostAdjustment)  AS RealCostAdjustment
+        -- 2026-11-25: bucket sums of the converted quantity; NULL when any Item or BOM line of the bucket has no conversion
+        , CASE WHEN SUM(CASE WHEN CalcType IN ('Item','BOM') AND RealConsump_LBs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(RealConsump_LBs) END AS RealConsump_LBs
+        , CASE WHEN SUM(CASE WHEN CalcType IN ('Item','BOM') AND RealConsump_KGs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(RealConsump_KGs) END AS RealConsump_KGs
     FROM act_raw
     GROUP BY DataAreaId, ProdId, BucketKey
 ),
@@ -417,6 +482,21 @@ act_key_coby AS (
                THEN p.[oprid] ELSE p.[resource] END AS ResourceDisplay
         , p.[oprnum]              AS OprNum
         , p.[realconsump]         AS RealConsump
+        -- 2026-11-25: added RealConsump_LBs and RealConsump_KGs: unit conversion at row level, before the SUM. Item and BOM cost lines only (resource is an item); NULL for every other cost type and where no conversion exists
+        , CAST(CASE WHEN p.[calctype_$label] IN ('Item','BOM') THEN
+            (CASE
+                 WHEN p.[unitid] = 'lb' THEN 1  -- already in LB
+                 WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct unit -> LB
+                 ELSE (CASE WHEN p.[unitid] = 'kg' THEN 1 ELSE UOMC_kg.UOMConversionFactor END) * 2.20462262185  -- fallback: KG -> LB
+             END) * (p.[realconsump])
+          END AS DECIMAL(38,16)) AS RealConsump_LBs
+        , CAST(CASE WHEN p.[calctype_$label] IN ('Item','BOM') THEN
+            (CASE
+                 WHEN p.[unitid] = 'kg' THEN 1  -- already in KG
+                 WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct unit -> KG
+                 ELSE (CASE WHEN p.[unitid] = 'lb' THEN 1 ELSE UOMC_lb.UOMConversionFactor END) * 0.45359237  -- fallback: LB -> KG
+             END) * (p.[realconsump])
+          END AS DECIMAL(38,16)) AS RealConsump_KGs
         , p.[realcostamount]      AS RealCostAmount
         , p.[realcostadjustment]  AS RealCostAdjustment
     FROM coby_roster AS r
@@ -433,6 +513,19 @@ act_key_coby AS (
     LEFT JOIN WH_Raw.dbo.wrkctrtable AS wc
         ON  wc.[dataareaid] = r.DataAreaId
         AND wc.[wrkctrid]   = p.[resource]
+    -- 2026-11-25: item and unit conversion joins for the _LBs and _KGs columns of the cost lines (the line's own unit p.[unitid]; item p.[resource], Item and BOM lines only). One row per item and one per product, unit pair: the row count does not change.
+    LEFT JOIN WH_Raw.dbo.InventTable AS ITconv
+        ON  ITconv.[itemid]     = p.[resource]
+        AND ITconv.[dataareaid] = r.DataAreaId
+        AND p.[calctype_$label] IN ('Item','BOM')
+    LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion AS UOMC_lb
+        ON  UOMC_lb.product    = ITconv.product
+        AND UOMC_lb.SYMBOLFROM = p.[unitid]
+        AND UOMC_lb.SYMBOLTO   = 'lb'
+    LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion AS UOMC_kg
+        ON  UOMC_kg.product    = ITconv.product
+        AND UOMC_kg.SYMBOLFROM = p.[unitid]
+        AND UOMC_kg.SYMBOLTO   = 'kg'
 ),
 act_raw_coby AS (
     SELECT
@@ -442,6 +535,8 @@ act_raw_coby AS (
                       THEN CONCAT('|', ISNULL(WrkCtrType,'')) ELSE '' END) AS BucketKey
         , CalcType, CostGroupId, ResourceDisplay, OprNum
         , RealConsump, RealCostAmount, RealCostAdjustment
+        -- 2026-11-25: carry the new columns
+        , RealConsump_LBs, RealConsump_KGs
     FROM act_key_coby
 ),
 act_coby AS (
@@ -457,6 +552,9 @@ act_coby AS (
         , SUM(RealConsump)        AS RealConsump
         , SUM(RealCostAmount)     AS RealCostAmount
         , SUM(RealCostAdjustment) AS RealCostAdjustment
+        -- 2026-11-25: bucket sums of the converted quantity; NULL when any Item or BOM line of the bucket has no conversion
+        , CASE WHEN SUM(CASE WHEN CalcType IN ('Item','BOM') AND RealConsump_LBs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(RealConsump_LBs) END AS RealConsump_LBs
+        , CASE WHEN SUM(CASE WHEN CalcType IN ('Item','BOM') AND RealConsump_KGs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(RealConsump_KGs) END AS RealConsump_KGs
     FROM act_raw_coby
     GROUP BY DataAreaId, ProdId, OutputItem, BucketKey
 ),
@@ -555,6 +653,21 @@ act_key_mp AS (
                THEN p.[oprid] ELSE p.[resource] END AS ResourceDisplay
         , p.[oprnum]              AS OprNum
         , p.[realconsump]         AS RealConsump
+        -- 2026-11-25: added RealConsump_LBs and RealConsump_KGs: unit conversion at row level, before the SUM. Item and BOM cost lines only (resource is an item); NULL for every other cost type and where no conversion exists
+        , CAST(CASE WHEN p.[calctype_$label] IN ('Item','BOM') THEN
+            (CASE
+                 WHEN p.[unitid] = 'lb' THEN 1  -- already in LB
+                 WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct unit -> LB
+                 ELSE (CASE WHEN p.[unitid] = 'kg' THEN 1 ELSE UOMC_kg.UOMConversionFactor END) * 2.20462262185  -- fallback: KG -> LB
+             END) * (p.[realconsump])
+          END AS DECIMAL(38,16)) AS RealConsump_LBs
+        , CAST(CASE WHEN p.[calctype_$label] IN ('Item','BOM') THEN
+            (CASE
+                 WHEN p.[unitid] = 'kg' THEN 1  -- already in KG
+                 WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct unit -> KG
+                 ELSE (CASE WHEN p.[unitid] = 'lb' THEN 1 ELSE UOMC_lb.UOMConversionFactor END) * 0.45359237  -- fallback: LB -> KG
+             END) * (p.[realconsump])
+          END AS DECIMAL(38,16)) AS RealConsump_KGs
         , p.[realcostamount]      AS RealCostAmount
         , p.[realcostadjustment]  AS RealCostAdjustment
     FROM mp_roster AS r
@@ -570,6 +683,19 @@ act_key_mp AS (
     LEFT JOIN WH_Raw.dbo.wrkctrtable AS wc
         ON  wc.[dataareaid] = r.DataAreaId
         AND wc.[wrkctrid]   = p.[resource]
+    -- 2026-11-25: item and unit conversion joins for the _LBs and _KGs columns of the cost lines (the line's own unit p.[unitid]; item p.[resource], Item and BOM lines only). One row per item and one per product, unit pair: the row count does not change.
+    LEFT JOIN WH_Raw.dbo.InventTable AS ITconv
+        ON  ITconv.[itemid]     = p.[resource]
+        AND ITconv.[dataareaid] = r.DataAreaId
+        AND p.[calctype_$label] IN ('Item','BOM')
+    LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion AS UOMC_lb
+        ON  UOMC_lb.product    = ITconv.product
+        AND UOMC_lb.SYMBOLFROM = p.[unitid]
+        AND UOMC_lb.SYMBOLTO   = 'lb'
+    LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion AS UOMC_kg
+        ON  UOMC_kg.product    = ITconv.product
+        AND UOMC_kg.SYMBOLFROM = p.[unitid]
+        AND UOMC_kg.SYMBOLTO   = 'kg'
 ),
 act_raw_mp AS (
     SELECT
@@ -579,6 +705,8 @@ act_raw_mp AS (
                       THEN CONCAT('|', ISNULL(WrkCtrType,'')) ELSE '' END) AS BucketKey
         , CalcType, CostGroupId, ResourceDisplay, OprNum
         , RealConsump, RealCostAmount, RealCostAdjustment
+        -- 2026-11-25: carry the new columns
+        , RealConsump_LBs, RealConsump_KGs
     FROM act_key_mp
 ),
 act_mp AS (
@@ -594,6 +722,9 @@ act_mp AS (
         , SUM(RealConsump)        AS RealConsump
         , SUM(RealCostAmount)     AS RealCostAmount
         , SUM(RealCostAdjustment) AS RealCostAdjustment
+        -- 2026-11-25: bucket sums of the converted quantity; NULL when any Item or BOM line of the bucket has no conversion
+        , CASE WHEN SUM(CASE WHEN CalcType IN ('Item','BOM') AND RealConsump_LBs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(RealConsump_LBs) END AS RealConsump_LBs
+        , CASE WHEN SUM(CASE WHEN CalcType IN ('Item','BOM') AND RealConsump_KGs IS NULL THEN 1 ELSE 0 END) > 0 THEN NULL ELSE SUM(RealConsump_KGs) END AS RealConsump_KGs
     FROM act_raw_mp
     GROUP BY DataAreaId, ProdId, OutputItem, BucketKey
 ),
@@ -611,6 +742,8 @@ est_all AS (
           e.DataAreaId, e.ProdId, o.FinItem AS OutputItem, CAST(0 AS INT) AS IsCoProduct,
           e.BucketKey, e.SrcLevel, e.Split, e.DisplayKey, e.CalcType, e.CostGroupId,
           e.ResourceDisplay, e.OprNum, e.StdQty, e.StdCost, e.LotSizeVariance
+        -- 2026-11-25: carry the new columns
+        , e.StdQty_LBs, e.StdQty_KGs
     FROM est AS e
     INNER JOIN ord AS o ON o.DataAreaId = e.DataAreaId AND o.ProdId = e.ProdId
     UNION ALL
@@ -618,12 +751,16 @@ est_all AS (
           DataAreaId, ProdId, OutputItem, IsCoProduct,
           BucketKey, SrcLevel, Split, DisplayKey, CalcType, CostGroupId,
           ResourceDisplay, OprNum, StdQty, StdCost, LotSizeVariance
+        -- 2026-11-25: co-product estimate line has CalcType Production, not Item or BOM: NULL
+        , CAST(NULL AS DECIMAL(38,16)) AS StdQty_LBs, CAST(NULL AS DECIMAL(38,16)) AS StdQty_KGs
     FROM est_coby
     UNION ALL
     SELECT
           DataAreaId, ProdId, OutputItem, IsCoProduct,
           BucketKey, SrcLevel, Split, DisplayKey, CalcType, CostGroupId,
           ResourceDisplay, OprNum, StdQty, StdCost, LotSizeVariance
+        -- 2026-11-25: manual-price estimate line has CalcType Production, not Item or BOM: NULL
+        , CAST(NULL AS DECIMAL(38,16)) AS StdQty_LBs, CAST(NULL AS DECIMAL(38,16)) AS StdQty_KGs
     FROM est_mp
 ),
 act_all AS (
@@ -632,6 +769,8 @@ act_all AS (
           a.DataAreaId, a.ProdId, o.FinItem AS OutputItem, CAST(0 AS INT) AS IsCoProduct,
           a.BucketKey, a.SrcLevel, a.Split, a.DisplayKey, a.CalcType, a.CostGroupId,
           a.ResourceDisplay, a.OprNum, a.RealConsump, a.RealCostAmount, a.RealCostAdjustment
+        -- 2026-11-25: carry the new columns
+        , a.RealConsump_LBs, a.RealConsump_KGs
     FROM act AS a
     INNER JOIN ord AS o ON o.DataAreaId = a.DataAreaId AND o.ProdId = a.ProdId
     UNION ALL
@@ -639,12 +778,16 @@ act_all AS (
           DataAreaId, ProdId, OutputItem, CAST(1 AS INT) AS IsCoProduct,
           BucketKey, SrcLevel, Split, DisplayKey, CalcType, CostGroupId,
           ResourceDisplay, OprNum, RealConsump, RealCostAmount, RealCostAdjustment
+        -- 2026-11-25: carry the new columns
+        , RealConsump_LBs, RealConsump_KGs
     FROM act_coby
     UNION ALL
     SELECT
           DataAreaId, ProdId, OutputItem, CAST(0 AS INT) AS IsCoProduct,
           BucketKey, SrcLevel, Split, DisplayKey, CalcType, CostGroupId,
           ResourceDisplay, OprNum, RealConsump, RealCostAmount, RealCostAdjustment
+        -- 2026-11-25: carry the new columns
+        , RealConsump_LBs, RealConsump_KGs
     FROM act_mp
 ),
 joined AS (
@@ -662,9 +805,23 @@ joined AS (
         , COALESCE(e.ResourceDisplay, a.ResourceDisplay)   AS Resource
         , COALESCE(e.OprNum, a.OprNum)                     AS Oper_No
         , COALESCE(a.RealConsump, 0)                       AS Net_Realized_Qty
+        -- 2026-11-25: Net_Realized_Qty_LBs and _KGs: Item and BOM lines only (0 when the bucket has no actual line, NULL when a conversion is missing); Net_Realized_Hours: Process and Setup lines only, the same quantity as Net_Realized_Qty; Qty lines are a unit count and get NULL (Keith, 2026-12-03)
+        , CASE WHEN COALESCE(e.CalcType, a.CalcType) IN ('Item','BOM')
+               THEN CASE WHEN a.BucketKey IS NULL THEN 0 ELSE a.RealConsump_LBs END END    AS Net_Realized_Qty_LBs
+        , CASE WHEN COALESCE(e.CalcType, a.CalcType) IN ('Item','BOM')
+               THEN CASE WHEN a.BucketKey IS NULL THEN 0 ELSE a.RealConsump_KGs END END    AS Net_Realized_Qty_KGs
+        , CASE WHEN COALESCE(e.CalcType, a.CalcType) IN ('Process','Setup')
+               THEN COALESCE(a.RealConsump, 0) END                                         AS Net_Realized_Hours
         , COALESCE(a.RealCostAmount, 0)                    AS Net_Realized_Cost
         , COALESCE(a.RealCostAmount, 0) + COALESCE(a.RealCostAdjustment, 0) AS Real_Cost_Total
         , COALESCE(e.StdQty, 0)                            AS Allowed_Qty
+        -- 2026-11-25: Allowed_Qty_LBs and _KGs: Item and BOM lines only (0 when the bucket has no estimate line, NULL when a conversion is missing); Allowed_Hours: Process and Setup lines only, the same quantity as Allowed_Qty; Qty lines are a unit count and get NULL (Keith, 2026-12-03)
+        , CASE WHEN COALESCE(e.CalcType, a.CalcType) IN ('Item','BOM')
+               THEN CASE WHEN e.BucketKey IS NULL THEN 0 ELSE e.StdQty_LBs END END         AS Allowed_Qty_LBs
+        , CASE WHEN COALESCE(e.CalcType, a.CalcType) IN ('Item','BOM')
+               THEN CASE WHEN e.BucketKey IS NULL THEN 0 ELSE e.StdQty_KGs END END         AS Allowed_Qty_KGs
+        , CASE WHEN COALESCE(e.CalcType, a.CalcType) IN ('Process','Setup')
+               THEN COALESCE(e.StdQty, 0) END                                              AS Allowed_Hours
         , COALESCE(e.StdCost, 0)                           AS Allowed_Cost
         , COALESCE(e.LotSizeVariance, 0)                   AS Lot_Size_Variance
         , CASE WHEN e.BucketKey IS NOT NULL AND e.StdQty <> 0 AND a.BucketKey IS NOT NULL
@@ -750,8 +907,20 @@ output_noSKs as (
     , MAX(c.Resource)                                                     AS Resource
     , MAX(c.Oper_No)                                                      AS Oper_No
     , CAST(SUM(c.Net_Realized_Qty)  AS DECIMAL(28,8) )                    AS Net_Realized_Qty
+    -- 2026-11-25: Net_Realized_Qty_LBs, _KGs and Net_Realized_Hours: summed at the same grain as Net_Realized_Qty; LBs and KGs are NULL when any Item or BOM bucket of the group has no conversion
+    , CAST(CASE WHEN SUM(CASE WHEN c.Cost_Type IN ('Item','BOM') AND c.Net_Realized_Qty_LBs IS NULL THEN 1 ELSE 0 END) > 0
+                THEN NULL ELSE SUM(c.Net_Realized_Qty_LBs) END AS DECIMAL(38,6))  AS Net_Realized_Qty_LBs
+    , CAST(CASE WHEN SUM(CASE WHEN c.Cost_Type IN ('Item','BOM') AND c.Net_Realized_Qty_KGs IS NULL THEN 1 ELSE 0 END) > 0
+                THEN NULL ELSE SUM(c.Net_Realized_Qty_KGs) END AS DECIMAL(38,6))  AS Net_Realized_Qty_KGs
+    , CAST(SUM(c.Net_Realized_Hours) AS DECIMAL(28,8))  AS Net_Realized_Hours
     , CAST(SUM(c.Net_Realized_Cost) AS DECIMAL(19,4) )                    AS Net_Realized_Cost
     , CAST(SUM(c.Allowed_Qty)       AS DECIMAL(28,8) )                    AS Allowed_Qty
+    -- 2026-11-25: Allowed_Qty_LBs, _KGs and Allowed_Hours: summed at the same grain as Allowed_Qty; LBs and KGs are NULL when any Item or BOM bucket of the group has no conversion
+    , CAST(CASE WHEN SUM(CASE WHEN c.Cost_Type IN ('Item','BOM') AND c.Allowed_Qty_LBs IS NULL THEN 1 ELSE 0 END) > 0
+                THEN NULL ELSE SUM(c.Allowed_Qty_LBs) END AS DECIMAL(38,6))  AS Allowed_Qty_LBs
+    , CAST(CASE WHEN SUM(CASE WHEN c.Cost_Type IN ('Item','BOM') AND c.Allowed_Qty_KGs IS NULL THEN 1 ELSE 0 END) > 0
+                THEN NULL ELSE SUM(c.Allowed_Qty_KGs) END AS DECIMAL(38,6))  AS Allowed_Qty_KGs
+    , CAST(SUM(c.Allowed_Hours) AS DECIMAL(28,8))  AS Allowed_Hours
     , CAST(SUM(c.Allowed_Cost)      AS DECIMAL(19,4) )                    AS Allowed_Cost
     , CAST(SUM(c.Lot_Size_Variance)     AS DECIMAL(19,4) )                AS Lot_Size_Variance
     , CAST(SUM(c.Price_Variance)        AS DECIMAL(19,4) )                AS Price_Variance
@@ -795,8 +964,20 @@ SELECT
     , MAX(c.Resource)                                                     AS Resource
     , MAX(c.Oper_No)                                                      AS Oper_No
     , CAST(SUM(c.Net_Realized_Qty)  AS DECIMAL(28,8) )                    AS Net_Realized_Qty
+    -- 2026-11-25: Net_Realized_Qty_LBs, _KGs and Net_Realized_Hours: summed at the same grain as Net_Realized_Qty; LBs and KGs are NULL when any Item or BOM bucket of the group has no conversion
+    , CAST(CASE WHEN SUM(CASE WHEN c.Cost_Type IN ('Item','BOM') AND c.Net_Realized_Qty_LBs IS NULL THEN 1 ELSE 0 END) > 0
+                THEN NULL ELSE SUM(c.Net_Realized_Qty_LBs) END AS DECIMAL(38,6))  AS Net_Realized_Qty_LBs
+    , CAST(CASE WHEN SUM(CASE WHEN c.Cost_Type IN ('Item','BOM') AND c.Net_Realized_Qty_KGs IS NULL THEN 1 ELSE 0 END) > 0
+                THEN NULL ELSE SUM(c.Net_Realized_Qty_KGs) END AS DECIMAL(38,6))  AS Net_Realized_Qty_KGs
+    , CAST(SUM(c.Net_Realized_Hours) AS DECIMAL(28,8))  AS Net_Realized_Hours
     , CAST(SUM(c.Net_Realized_Cost) AS DECIMAL(19,4) )                    AS Net_Realized_Cost
     , CAST(SUM(c.Allowed_Qty)       AS DECIMAL(28,8) )                    AS Allowed_Qty
+    -- 2026-11-25: Allowed_Qty_LBs, _KGs and Allowed_Hours: summed at the same grain as Allowed_Qty; LBs and KGs are NULL when any Item or BOM bucket of the group has no conversion
+    , CAST(CASE WHEN SUM(CASE WHEN c.Cost_Type IN ('Item','BOM') AND c.Allowed_Qty_LBs IS NULL THEN 1 ELSE 0 END) > 0
+                THEN NULL ELSE SUM(c.Allowed_Qty_LBs) END AS DECIMAL(38,6))  AS Allowed_Qty_LBs
+    , CAST(CASE WHEN SUM(CASE WHEN c.Cost_Type IN ('Item','BOM') AND c.Allowed_Qty_KGs IS NULL THEN 1 ELSE 0 END) > 0
+                THEN NULL ELSE SUM(c.Allowed_Qty_KGs) END AS DECIMAL(38,6))  AS Allowed_Qty_KGs
+    , CAST(SUM(c.Allowed_Hours) AS DECIMAL(28,8))  AS Allowed_Hours
     , CAST(SUM(c.Allowed_Cost)      AS DECIMAL(19,4) )                    AS Allowed_Cost
     , CAST(SUM(c.Lot_Size_Variance)     AS DECIMAL(19,4) )                AS Lot_Size_Variance
     , CAST(SUM(c.Price_Variance)        AS DECIMAL(19,4) )                AS Price_Variance
@@ -841,8 +1022,16 @@ SELECT
     , c.OutputItem                                                        AS Resource
     , CAST(0 AS BIGINT)                                                   AS Oper_No
     , CAST(NULL AS DECIMAL(28,8) )                                        AS Net_Realized_Qty
+    -- 2026-11-25: Net_Realized_Qty_LBs, _KGs and Net_Realized_Hours are NULL on the Total rows, as Net_Realized_Qty is
+    , CAST(NULL AS DECIMAL(38,6))  AS Net_Realized_Qty_LBs
+    , CAST(NULL AS DECIMAL(38,6))  AS Net_Realized_Qty_KGs
+    , CAST(NULL AS DECIMAL(28,8))  AS Net_Realized_Hours
     , CAST(SUM(c.Net_Realized_Cost) AS DECIMAL(19,4) )                    AS Net_Realized_Cost
     , CAST(NULL AS DECIMAL(28,8) )                                        AS Allowed_Qty
+    -- 2026-11-25: Allowed_Qty_LBs, _KGs and Allowed_Hours are NULL on the Total rows, as Allowed_Qty is
+    , CAST(NULL AS DECIMAL(38,6))  AS Allowed_Qty_LBs
+    , CAST(NULL AS DECIMAL(38,6))  AS Allowed_Qty_KGs
+    , CAST(NULL AS DECIMAL(28,8))  AS Allowed_Hours
     , CAST(SUM(c.Allowed_Cost)      AS DECIMAL(19,4) )                    AS Allowed_Cost
     ------, CAST(SUM(c.Lot_Size_Variance)     AS DECIMAL(19,4) )                AS Lot_Size_Variance
     ------, CAST(SUM(c.Price_Variance)        AS DECIMAL(19,4) )                AS Price_Variance
@@ -898,12 +1087,20 @@ o.Cost_Level
 , o.Oper_No
 , dle.accountingcurrency
 , o.Net_Realized_Qty
+-- 2026-11-25: Net_Realized_Qty_LBs, _KGs and Net_Realized_Hours, right after Net_Realized_Qty
+, o.Net_Realized_Qty_LBs
+, o.Net_Realized_Qty_KGs
+, o.Net_Realized_Hours
 , o.Net_Realized_Cost
 -- Txn basis (FROM dle.accountingcurrency) 
 , CASE WHEN dle.accountingcurrency = 'USD' THEN 1.0 ELSE erTxnUSD.ExchangeRate END * o.Net_Realized_Cost   Net_Realized_Cost_USD
 , CASE WHEN dle.accountingcurrency = 'EUR' THEN 1.0 ELSE erTxnEUR.ExchangeRate END * o.Net_Realized_Cost   Net_Realized_Cost_EUR
 , CASE WHEN dle.accountingcurrency = 'CNY' THEN 1.0 ELSE erTxnCNY.ExchangeRate END * o.Net_Realized_Cost   Net_Realized_Cost_CNY
 , o.Allowed_Qty
+-- 2026-11-25: Allowed_Qty_LBs, _KGs and Allowed_Hours, right after Allowed_Qty
+, o.Allowed_Qty_LBs
+, o.Allowed_Qty_KGs
+, o.Allowed_Hours
 , o.Allowed_Cost
 -- Txn basis (FROM dle.accountingcurrency) 
 , CASE WHEN dle.accountingcurrency = 'USD' THEN 1.0 ELSE erTxnUSD.ExchangeRate END * o.Allowed_Cost   Allowed_Cost_USD
@@ -1053,4 +1250,3 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erTxnCNY
    AND erTxnCNY.tocurrencycode   = 'CNY'
    AND convert(date, convert(char(8), o.FinishedDate, 112)) between erTxnCNY.validfrom and erTxnCNY.validto
    AND erTxnCNY.exchangeratetype = 'Default global rate' 
-

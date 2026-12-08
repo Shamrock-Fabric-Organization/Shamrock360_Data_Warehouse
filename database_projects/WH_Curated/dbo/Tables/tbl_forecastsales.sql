@@ -1,6 +1,7 @@
 
 
 
+
 CREATE TABLE [dbo].[tbl_forecastsales](
 	[Task_Name] [varchar](100) NULL,
 	[CMPNY] [varchar](8000) NULL,
@@ -32,6 +33,7 @@ CREATE TABLE [dbo].[tbl_forecastsales](
 	[CustomerKey] [bigint] NOT NULL,
 	[HistoricInvoiceCustomerKey] [bigint] NOT NULL,
 	[InvoiceCustomerKey] [bigint] NOT NULL,
+	[CustAcct_EmployeeKey] [bigint] NOT NULL,
 	[HistoricProductKey] [bigint] NOT NULL,
 	[ProductKey] [bigint] NOT NULL,
 	[SiteKey] [bigint] NOT NULL,

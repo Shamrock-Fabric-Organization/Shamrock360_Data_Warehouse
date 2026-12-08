@@ -1,5 +1,3 @@
-
-
 CREATE OR ALTER              VIEW [dbo].[vw_stage_Fact_Inventory_Snapshot_Extended_incoming_301] AS 		
 SELECT 
 	CONVERT(BIGINT, CONVERT(VARBINARY, CONCAT(NEWID(), GETDATE())))	InventorySnapshotKey
@@ -36,6 +34,10 @@ SELECT
 	, sum(s.reservordered) 	reservordered
 	, sum(s.reservphysical) 	reservphysical
 	, sum(s.postedvalue)  postedcostamount
+	-- 2026-11-25: added postedcostamount_USD, postedcostamount_EUR, postedcostamount_CNY: postedvalue converted from the company accounting currency (dle.accountingcurrency) at the rate valid on Snapshot_Date (vwExchangeRate, 'Default global rate'); factor 1.0 when the accounting currency already is the target; NULL when no rate is found (no fallback, no flag column)
+	, CAST(sum(CASE WHEN dle.accountingcurrency = 'USD' THEN 1.0 ELSE erAcctUSD.ExchangeRate END * s.postedvalue) AS decimal(38,6))  postedcostamount_USD
+	, CAST(sum(CASE WHEN dle.accountingcurrency = 'EUR' THEN 1.0 ELSE erAcctEUR.ExchangeRate END * s.postedvalue) AS decimal(38,6))  postedcostamount_EUR
+	, CAST(sum(CASE WHEN dle.accountingcurrency = 'CNY' THEN 1.0 ELSE erAcctCNY.ExchangeRate END * s.postedvalue) AS decimal(38,6))  postedcostamount_CNY
 
 	--, SUM( /*case when s.inventstatusid = 'Available' then*/ s.physicalinvent/* else 0 end */) PhysicalAvailable
 	--, SUM( case when s.inventstatusid = 'Available' /*and isnull(s.wmslocationid,'') = ''*/ then s.reservphysical  else 0 end ) ReserveAvailable
@@ -223,6 +225,36 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_Legal_Entity dle
 	ON s.dataareaid = dle.CMPNY
 		AND dle.RecordStatus=1
 
+-- 2026-11-25: exchange rate joins for postedcostamount_USD, postedcostamount_EUR, postedcostamount_CNY (FROM dle.accountingcurrency, rate valid on Snapshot_Date, same expression as the Snapshot_Date column)
+-- One row per FROM currency (grouped), so a second rate row for one date cannot multiply the sums; when the rate is unique for the date, MAX returns that rate
+LEFT JOIN (
+	SELECT er.fromcurrencycode, MAX(er.ExchangeRate) AS ExchangeRate, COUNT(*) AS rate_rows
+	FROM WH_Raw.dbo.vwExchangeRate er
+	WHERE er.tocurrencycode = 'USD'
+		AND er.exchangeratetype = 'Default global rate'
+		AND convert(date, DATEADD(Day, -1, CAST(SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'Romance Standard Time' AS datetime2(6)))) BETWEEN er.validfrom AND er.validto
+	GROUP BY er.fromcurrencycode
+) erAcctUSD
+	ON erAcctUSD.fromcurrencycode = dle.accountingcurrency
+LEFT JOIN (
+	SELECT er.fromcurrencycode, MAX(er.ExchangeRate) AS ExchangeRate, COUNT(*) AS rate_rows
+	FROM WH_Raw.dbo.vwExchangeRate er
+	WHERE er.tocurrencycode = 'EUR'
+		AND er.exchangeratetype = 'Default global rate'
+		AND convert(date, DATEADD(Day, -1, CAST(SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'Romance Standard Time' AS datetime2(6)))) BETWEEN er.validfrom AND er.validto
+	GROUP BY er.fromcurrencycode
+) erAcctEUR
+	ON erAcctEUR.fromcurrencycode = dle.accountingcurrency
+LEFT JOIN (
+	SELECT er.fromcurrencycode, MAX(er.ExchangeRate) AS ExchangeRate, COUNT(*) AS rate_rows
+	FROM WH_Raw.dbo.vwExchangeRate er
+	WHERE er.tocurrencycode = 'CNY'
+		AND er.exchangeratetype = 'Default global rate'
+		AND convert(date, DATEADD(Day, -1, CAST(SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'Romance Standard Time' AS datetime2(6)))) BETWEEN er.validfrom AND er.validto
+	GROUP BY er.fromcurrencycode
+) erAcctCNY
+	ON erAcctCNY.fromcurrencycode = dle.accountingcurrency
+
 LEFT JOIN WH_Transform.dbo.tbl_DIM_Warehouse dw
 	ON s.dataareaid = dw.CMPNY
 		AND s.inventlocationid = dw.Warehouse_ID
@@ -314,5 +346,3 @@ S.dataareaid
 	, COALESCE(dsn.SerialNumberKey, dsnu.SerialNumberKey, -1) 
 
 HAVING  sum(s.physicalinvent)> 0
-GO
-

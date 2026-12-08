@@ -6,6 +6,8 @@ BEGIN
     EXEC [dbo].[sp_Process_Exploded_BOM_Costing_Snapshot]
 
     -- -- Drop intermediate objects --------------------------------------------
+    DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_Incoming;   -- 2026-12-01: added (Step 0)
+    DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_Target;     -- 2026-12-01: added (Step 0b)
     DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_New;
     DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_Type1_Updates;
     DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_Deleted;
@@ -15,13 +17,146 @@ BEGIN
     DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_Append_Extended;
 
     -- =========================================================================
+    -- Step 0: Read the source once, one row per natural key
+    -- 2026-12-01: added. vw_stage_DIM_StandardCost_incoming can return more than
+    -- one row for one CMPNY + Product_ID + SiteID + ActivationDate. Step 1 used to
+    -- insert all of them with different keys, Step 5 then gave all but one an
+    -- end date before their start date with RecordStatus 1, and every later run
+    -- kept them. This step keeps one row per natural key, and every later step
+    -- reads this table instead of the view, so the view is read once per run.
+    -- Row kept when there are several: the first by the ORDER BY below.
+    -- =========================================================================
+    CREATE TABLE stage_tbl_DIM_StandardCost_Incoming AS
+    SELECT [StandardCostKey]
+        ,  [CMPNY]
+        ,  [Product_ID]
+        ,  [SiteID]
+        ,  [ActivationDate]
+        ,  [EndDate]
+        ,  [Costing_Version]
+        ,  [CurrentActiveCost]
+        ,  [Direct_Material_Cost_Standard]
+        ,  [Packaging_Cost_Standard]
+        ,  [Direct_Labor_Cost_Standard]
+        ,  [Direct_Utility_Cost_Standard]
+        ,  [Overhead_Warehouse_Cost_Standard]
+        ,  [Overhead_Indirect_Supervisor_Cost_Standard]
+        ,  [Overhead_Quality_Cost_Standard]
+        ,  [Overhead_Maintenance_Cost_Standard]
+        ,  [Overhead_Manufacturing_Admin_Cost_Standard]
+        ,  [Overhead_Depreciation_Cost_Standard]
+        ,  [Overhead_Miscellaneous_Manufacturing_Cost_Standard]
+        ,  [Outside_Processing_Cost_Standard]
+        ,  [Total_Direct_Cost_Standard]
+        ,  [Total_Overhead_Cost_Standard]
+        ,  [TotalCost]
+        ,  [accountingcurrency]
+        ,  [RecordEffectiveStartDate]
+        ,  [RecordEffectiveEndDate]
+        ,  [RecordStatus]
+        ,  [Source]
+    FROM (
+        SELECT *
+             , ROW_NUMBER() OVER (
+                   PARTITION BY [CMPNY], [Product_ID], [SiteID], [ActivationDate]
+                   ORDER BY [CurrentActiveCost] DESC, [EndDate] DESC, [Costing_Version] DESC, [StandardCostKey]
+               ) AS GrainRowNumber
+        FROM vw_stage_DIM_StandardCost_incoming
+    ) src
+    WHERE GrainRowNumber = 1;
+
+    -- =========================================================================
+    -- Step 0b: The dimension as it is, one row per natural key
+    -- 2026-12-01: added. Rows inserted more than once for one natural key before
+    -- Step 0 existed are left out here (the lowest StandardCostKey is kept), so
+    -- Steps 1, 2, 3, 4 and 6 see one row per natural key and the rebuilt
+    -- dimension no longer holds the extra rows.
+    -- =========================================================================
+    CREATE TABLE stage_tbl_DIM_StandardCost_Target AS
+    SELECT [StandardCostKey]
+        ,  [CMPNY]
+        ,  [Product_ID]
+        ,  [SiteID]
+        ,  [ActivationDate]
+        ,  [EndDate]
+        ,  [Costing_Version]
+        ,  [CurrentActiveCost]
+        ,  [ProductName]
+        ,  [ProductSearchName]
+        ,  [Direct_Material_Cost_Standard]
+        ,  [Packaging_Cost_Standard]
+        ,  [Direct_Labor_Cost_Standard]
+        ,  [Direct_Utility_Cost_Standard]
+        ,  [Overhead_Warehouse_Cost_Standard]
+        ,  [Overhead_Indirect_Supervisor_Cost_Standard]
+        ,  [Overhead_Quality_Cost_Standard]
+        ,  [Overhead_Maintenance_Cost_Standard]
+        ,  [Overhead_Manufacturing_Admin_Cost_Standard]
+        ,  [Overhead_Depreciation_Cost_Standard]
+        ,  [Overhead_Miscellaneous_Manufacturing_Cost_Standard]
+        ,  [Outside_Processing_Cost_Standard]
+        ,  [Total_Direct_Cost_Standard]
+        ,  [Total_Overhead_Cost_Standard]
+        ,  [TotalCost]
+        ,  [accountingcurrency]
+        ,  [RecordEffectiveStartDate]
+        ,  [RecordEffectiveEndDate]
+        ,  [RecordStatus]
+        ,  [Source]
+    FROM (
+        SELECT *
+             , ROW_NUMBER() OVER (
+                   PARTITION BY [CMPNY], [Product_ID], [SiteID], [ActivationDate]
+                   ORDER BY [StandardCostKey]
+               ) AS GrainRowNumber
+        FROM tbl_DIM_StandardCost
+    ) tgt
+    WHERE GrainRowNumber = 1;
+
+    -- =========================================================================
     -- Step 1: Identify brand-new natural keys
     -- (CMPNY + Product_ID + SiteID + ActivationDate not in DIM at all)
-    -- vw_stage_NewStandardCost v5 handles the NOT EXISTS check.
+    -- 2026-12-01: was SELECT * FROM vw_stage_NewStandardCost. Same columns and
+    -- NOT EXISTS check as that view, reading the Step 0 and Step 0b tables.
     -- =========================================================================
     CREATE TABLE stage_tbl_DIM_StandardCost_New AS
-    SELECT *
-    FROM vw_stage_NewStandardCost;
+    SELECT [StandardCostKey]
+        ,  [CMPNY]
+        ,  [Product_ID]
+        ,  [SiteID]
+        ,  [ActivationDate]
+        ,  [EndDate]
+        ,  [Costing_Version]
+        ,  [CurrentActiveCost]
+        ,  [Direct_Material_Cost_Standard]
+        ,  [Packaging_Cost_Standard]
+        ,  [Direct_Labor_Cost_Standard]
+        ,  [Direct_Utility_Cost_Standard]
+        ,  [Overhead_Warehouse_Cost_Standard]
+        ,  [Overhead_Indirect_Supervisor_Cost_Standard]
+        ,  [Overhead_Quality_Cost_Standard]
+        ,  [Overhead_Maintenance_Cost_Standard]
+        ,  [Overhead_Manufacturing_Admin_Cost_Standard]
+        ,  [Overhead_Depreciation_Cost_Standard]
+        ,  [Overhead_Miscellaneous_Manufacturing_Cost_Standard]
+        ,  [Outside_Processing_Cost_Standard]
+        ,  [Total_Direct_Cost_Standard]
+        ,  [Total_Overhead_Cost_Standard]
+        ,  [TotalCost]
+        ,  [accountingcurrency]
+        ,  CAST(Source.ActivationDate AS DATETIME2(3)) AS RecordEffectiveStartDate
+        ,  CAST('2099-12-31 00:00:01.000' AS DATETIME2(3)) AS RecordEffectiveEndDate
+        ,  1 AS RecordStatus
+        ,  [Source]
+    FROM stage_tbl_DIM_StandardCost_Incoming AS Source
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM stage_tbl_DIM_StandardCost_Target AS Target
+        WHERE Target.CMPNY          = Source.CMPNY
+          AND Target.Product_ID     = Source.Product_ID
+          AND Target.SiteID         = Source.SiteID
+          AND Target.ActivationDate = Source.ActivationDate
+    );
 
     -- =========================================================================
     -- Step 2: Identify Type 1 updates
@@ -30,8 +165,8 @@ BEGIN
     -- =========================================================================
     CREATE TABLE stage_tbl_DIM_StandardCost_Type1_Updates AS
     SELECT Target.*
-    FROM tbl_DIM_StandardCost AS Target
-    JOIN vw_stage_DIM_StandardCost_incoming AS Source
+    FROM stage_tbl_DIM_StandardCost_Target AS Target          -- 2026-12-01: was tbl_DIM_StandardCost
+    JOIN stage_tbl_DIM_StandardCost_Incoming AS Source        -- 2026-12-01: was vw_stage_DIM_StandardCost_incoming
         ON  Target.CMPNY          = Source.CMPNY
         AND Target.Product_ID     = Source.Product_ID
         AND Target.SiteID         = Source.SiteID
@@ -73,10 +208,10 @@ BEGIN
     -- =========================================================================
     CREATE TABLE stage_tbl_DIM_StandardCost_Deleted AS
     SELECT *
-    FROM tbl_DIM_StandardCost AS Target
+    FROM stage_tbl_DIM_StandardCost_Target AS Target          -- 2026-12-01: was tbl_DIM_StandardCost
     WHERE NOT EXISTS (
             SELECT 1
-            FROM vw_stage_DIM_StandardCost_incoming AS Source
+            FROM stage_tbl_DIM_StandardCost_Incoming AS Source  -- 2026-12-01: was vw_stage_DIM_StandardCost_incoming
             WHERE Source.CMPNY          = Target.CMPNY
               AND Source.Product_ID     = Target.Product_ID
               AND Source.SiteID         = Target.SiteID
@@ -124,7 +259,7 @@ BEGIN
         ,  [RecordEffectiveEndDate]     -- recalculated in Step 5 for non-deleted rows
         ,  [RecordStatus]               -- recalculated in Step 5 for non-deleted rows
         ,  [Source]
-    FROM tbl_DIM_StandardCost AS tgt
+    FROM stage_tbl_DIM_StandardCost_Target AS tgt             -- 2026-12-01: was tbl_DIM_StandardCost
     WHERE NOT EXISTS (
         SELECT 1 FROM stage_tbl_DIM_StandardCost_Type1_Updates u
         WHERE u.CMPNY          = tgt.CMPNY
@@ -173,7 +308,7 @@ BEGIN
         ,  tgt.[RecordStatus]               -- recalculated in Step 5
         ,  tgt.[Source]
     FROM stage_tbl_DIM_StandardCost_Type1_Updates tgt
-    JOIN vw_stage_DIM_StandardCost_incoming src
+    JOIN stage_tbl_DIM_StandardCost_Incoming src              -- 2026-12-01: was vw_stage_DIM_StandardCost_incoming
         ON  tgt.CMPNY          = src.CMPNY
         AND tgt.Product_ID     = src.Product_ID
         AND tgt.SiteID         = src.SiteID
@@ -365,7 +500,7 @@ BEGIN
     , f.Overhead_Manufacturing_Admin_Cost_Standard, f.Overhead_Depreciation_Cost_Standard, f.Overhead_Miscellaneous_Manufacturing_Cost_Standard
     , f.Outside_Processing_Cost_Standard, f.Total_Direct_Cost_Standard, f.Total_Overhead_Cost_Standard, f.TotalCost, f.accountingcurrency, f.RecordEffectiveStartDate
     , f.RecordEffectiveEndDate, f.RecordStatus, f.Source
-    FROM tbl_DIM_StandardCost f
+    FROM stage_tbl_DIM_StandardCost_Target f                  -- 2026-12-01: was tbl_DIM_StandardCost
     WHERE NOT EXISTS (
         SELECT 1
         FROM stage_tbl_DIM_StandardCost_WithDates d
@@ -392,10 +527,25 @@ BEGIN
     , s.Outside_Processing_Cost_Standard, s.Total_Direct_Cost_Standard, s.Total_Overhead_Cost_Standard, s.TotalCost, s.accountingcurrency, s.RecordEffectiveStartDate
     , s.RecordEffectiveEndDate, s.RecordStatus, s.Source
     FROM stage_tbl_DIM_StandardCost_Append s
-    JOIN tbl_DIM_Product p
+    -- 2026-12-01: one current product row per CMPNY + Product_ID (latest
+    -- RecordEffectiveStartDate, then highest ProductKey), so a product with two
+    -- RecordStatus 1 rows cannot repeat standard cost rows. Was JOIN tbl_DIM_Product p
+    -- with p.recordstatus = 1 in the ON clause.
+    JOIN (
+        SELECT CMPNY, Product_ID, ProductName, ProductSearchName
+        FROM (
+            SELECT CMPNY, Product_ID, ProductName, ProductSearchName
+                 , ROW_NUMBER() OVER (
+                       PARTITION BY CMPNY, Product_ID
+                       ORDER BY RecordEffectiveStartDate DESC, ProductKey DESC
+                   ) AS ProductRowNumber
+            FROM tbl_DIM_Product
+            WHERE recordstatus = 1
+        ) cur
+        WHERE ProductRowNumber = 1
+    ) p
         ON  s.Product_ID = p.Product_ID
           AND s.CMPNY      = p.CMPNY
-          AND p.recordstatus = 1
 
     -- =========================================================================
     -- Step 7: Replace the DIM table with the updated Append
@@ -420,6 +570,8 @@ BEGIN
     -- =========================================================================
     -- Step 8: Cleanup
     -- =========================================================================
+    DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_Incoming;   -- 2026-12-01: added (Step 0)
+    DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_Target;     -- 2026-12-01: added (Step 0b)
     DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_New;
     DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_Type1_Updates;
     DROP TABLE IF EXISTS stage_tbl_DIM_StandardCost_Deleted;

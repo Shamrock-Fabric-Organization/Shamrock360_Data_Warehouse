@@ -57,6 +57,8 @@ SELECT
 	, ISNULL(dcc.CustomerKey, -1) CustomerKey
 	, ISNULL(dic.CustomerKey, -1) HistoricInvoiceCustomerKey
 	, ISNULL(dicc.CustomerKey, -1) InvoiceCustomerKey
+	-- 2026-12-04: added CustAcct_EmployeeKey (owner of the customer account, unknown member -1)
+	, ISNULL(dect.EmployeeKey, -1) CustAcct_EmployeeKey
 	, ISNULL(dp.ProductKey, -1) HistoricProductKey
 	, ISNULL(dpc.ProductKey, -1) ProductKey
 	, ISNULL(ds.SiteKey, -1) SiteKey
@@ -126,6 +128,18 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_Customer dicc
 	ON dc.invoice_account = dicc.Customer_ID
 		AND fs.dataareaid = dicc.CMPNY
 		AND dicc.RecordStatus=1
+
+-- 2026-12-04: joins for CustAcct_EmployeeKey. Same owner definition Sales uses (tbl_Fact_Sales: CustTable.maincontactworker -> hcmworker.personnelnumber -> tbl_DIM_Employee, RecordStatus = 1). A forecast row has no sales order, so the order's seller is not part of it. LEFT joins: an account with no main contact gives -1 and the row stays.
+LEFT JOIN WH_Raw.dbo.CustTable CT
+	ON fs.[CustAccountId] = CT.accountnum
+		AND fs.dataareaid = CT.dataareaid
+
+LEFT JOIN WH_Raw.dbo.hcmworker HCMct
+	ON CT.maincontactworker = HCMct.recid
+
+LEFT JOIN WH_Transform.dbo.tbl_DIM_Employee dect
+	ON HCMct.personnelnumber = dect.Personnel_Number
+		AND dect.RecordStatus=1
 
 LEFT JOIN WH_Transform.dbo.tbl_DIM_Product dp
 	ON fs.itemid = dp.Product_ID

@@ -1,7 +1,7 @@
 
 --Need to change dim_product to include phantoms for the prod order part
 
-CREATE             VIEW [dbo].[tbl_Fact_PlannedPurchaseTransferProd_Orders] AS 		
+CREATE  OR ALTER           VIEW [dbo].[tbl_Fact_PlannedPurchaseTransferProd_Orders] AS 		
 SELECT 
 CONVERT(BIGINT, CONVERT(VARBINARY, CONCAT (
 				NEWID()
@@ -20,6 +20,19 @@ CONVERT(BIGINT, CONVERT(VARBINARY, CONCAT (
 	,rp.reqplanid
 	,rp.name ReqPlanName
 	,rpo.Qty AS RequirementQuantity
+
+     , CASE
+         WHEN ITMi.unitid = 'lb' THEN 1                                               -- already in LB
+         WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct sales-unit -> LB conversion
+         ELSE (case when ITMi.unitid = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * rpo.Qty      RequirementQuantity_LBs
+
+     , CASE
+         WHEN ITMi.unitid = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when ITMi.unitid = 'lb' then 1 else UOMC_lb.UOMConversionFactor end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * rpo.Qty      RequirementQuantity_KGs
+
 	,ITMi.unitid Inventory_UoM
 	,ITMp.unitid Purchasing_UoM
 	,ITMs.unitid Sales_UoM
@@ -116,3 +129,16 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_Site ds
 	ON ID.inventsiteid = ds.Site_ID
 		AND rpo.dataareaid = ds.CMPNY
 		AND ds.RecordStatus=1
+
+
+LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_lb
+    ON dpc.BaseItemProduct = UOMC_lb.product
+	    AND ITMi.unitid = UOMC_lb.SYMBOLFROM
+		AND UOMC_lb.SYMBOLTO = 'lb'
+ 
+ LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_kg
+     ON dpc.BaseItemProduct = UOMC_kg.product
+         AND ITMi.unitid = UOMC_kg.SYMBOLFROM
+         AND UOMC_kg.SYMBOLTO = 'kg'
+
+

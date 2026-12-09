@@ -1,4 +1,3 @@
-
 /*  ------ORIGINAL CODE
 
 SELECT ct.dataareaid Company
@@ -99,6 +98,8 @@ SELECT ct.dataareaid Company
 
 , ct.lastsettledate
 , ISNULL(dcc.CustomerKey, -1) CustomerKey
+-- 2026-12-08: added CustAcct_EmployeeKey (owner of the customer account, unknown member -1)
+, ISNULL(dect.EmployeeKey, -1) CustAcct_EmployeeKey
 , ISNULL(dle.Legal_EntityKey, -1) Legal_EntityKey
 
 -- ============================================================================
@@ -166,6 +167,18 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_Customer dcc
 	ON ct.accountnum = dcc.Customer_ID
 		AND ct.dataareaid = dcc.CMPNY
 		AND dcc.RecordStatus=1
+
+-- 2026-12-08: joins for CustAcct_EmployeeKey. Owner = main contact of the customer account (CustTable.maincontactworker -> hcmworker.personnelnumber -> tbl_DIM_Employee, RecordStatus = 1). A customer transaction has no sales order, so there is no second choice. LEFT joins: an account with no main contact gives -1 and the row stays. Alias CUST because ct is the custtrans alias.
+LEFT JOIN WH_Raw.dbo.CustTable CUST
+	ON ct.accountnum = CUST.accountnum
+		AND ct.dataareaid = CUST.dataareaid
+
+LEFT JOIN WH_Raw.dbo.hcmworker HCMct
+	ON CUST.maincontactworker = HCMct.recid
+
+LEFT JOIN WH_Transform.dbo.tbl_DIM_Employee dect
+	ON HCMct.personnelnumber = dect.Personnel_Number
+		AND dect.RecordStatus=1
 
 LEFT JOIN WH_Transform.dbo.tbl_DIM_Legal_Entity dle
 	ON ct.dataareaid = dle.CMPNY

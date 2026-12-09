@@ -2,6 +2,46 @@
 
 CREATE OR ALTER  view [dbo].[tbl_Fact_SalesBudget] as  
 
+-- 2026-12-08: lookups for CustAcct_EmployeeKey. Each lookup returns one row per key and a value only for a key that has exactly one source row (HAVING COUNT(*) = 1).
+-- A key with more than one row gives no owner (-1, no tie-break), so no join to these lookups can multiply rows.
+WITH own_emp_cur AS (
+	SELECT e.Personnel_Number, MIN(e.EmployeeKey) AS EmployeeKey
+	FROM WH_Curated.dbo.mtbl_EDW_DIM_Employee e
+	WHERE e.RecordStatus = 1
+	GROUP BY e.Personnel_Number
+	HAVING COUNT(*) = 1
+),
+own_lda AS (
+	-- legacy account (company converted to the D365 company, as the budget view converts it) with the owner personnel number from vw_Legacy_Salesman_Resolution
+	SELECT l.CustomerID, CASE WHEN l.CMPNY IN ('001', '002') THEN '101' WHEN l.CMPNY = '101' THEN '301' WHEN l.CMPNY = '201' THEN '501' WHEN l.CMPNY = '999' THEN '301' ELSE l.CMPNY END AS Map_Company, MIN(r.Owner_Personnel_Number) AS Owner_Personnel_Number
+	FROM WH_Curated.dbo.tbl_DIM_Accounts l
+	LEFT JOIN WH_Curated.dbo.vw_Legacy_Salesman_Resolution r
+		ON r.Legacy_Company = l.CMPNY
+		AND r.Salesman = l.Salesman
+	WHERE l.RecordStatus = 1
+	GROUP BY l.CustomerID, CASE WHEN l.CMPNY IN ('001', '002') THEN '101' WHEN l.CMPNY = '101' THEN '301' WHEN l.CMPNY = '201' THEN '501' WHEN l.CMPNY = '999' THEN '301' ELSE l.CMPNY END
+	HAVING COUNT(*) = 1
+),
+own_ct AS (
+	SELECT c.accountnum, c.dataareaid, MIN(c.maincontactworker) AS maincontactworker
+	FROM WH_Raw.dbo.CustTable c
+	GROUP BY c.accountnum, c.dataareaid
+	HAVING COUNT(*) = 1
+),
+own_hcm AS (
+	SELECT h.recid, MIN(h.personnelnumber) AS personnelnumber
+	FROM WH_Raw.dbo.hcmworker h
+	GROUP BY h.recid
+	HAVING COUNT(*) = 1
+),
+own_emp_tr AS (
+	SELECT e.Personnel_Number, MIN(e.EmployeeKey) AS EmployeeKey
+	FROM dbo.tbl_DIM_Employee e
+	WHERE e.RecordStatus = 1
+	GROUP BY e.Personnel_Number
+	HAVING COUNT(*) = 1
+)
+
 SELECT b.[CMPNY]
 	, b.[SalesLine_Status]
 	, b.[DATE]
@@ -35,6 +75,8 @@ SELECT b.[CMPNY]
 	, ISNULL(dpc.ProductKey, -1) ProductKey
 	, b.[Legal_EntityKey]
 	, b.[EmployeeKey]
+	-- 2026-12-08: added CustAcct_EmployeeKey (branch 1, legacy). Sales legacy owner rule (vw_EDW_Fact_Sales): account dimension Salesman_ID first, then the legacy owner, else -1.
+	, COALESCE(leg_de2.EmployeeKey, leg_deo.EmployeeKey, -1) CustAcct_EmployeeKey
 	, b.[MarketSegmentationKey]
 	, COALESCE(dsc.StandardCostKey, -1) StandardCostKey
 
@@ -92,6 +134,17 @@ LEFT JOIN WH_Curated.dbo.mtbl_EDW_Dim_StandardCost dsc
 		AND b.CMPNY = dsc.CMPNY
 		--AND dp.DefaultInventorySiteID = dsc.siteid
 		AND dsc.Source <> 'D365FO'
+
+-- 2026-12-08: joins for CustAcct_EmployeeKey (branch 1). Sales legacy owner rule: de2 = account dimension Salesman_ID -> employee; deo = legacy account (tbl_DIM_Accounts) -> vw_Legacy_Salesman_Resolution -> employee. CustTable is not read for legacy rows, as in Sales.
+LEFT JOIN own_emp_cur leg_de2
+	ON dcc.Salesman_ID = leg_de2.Personnel_Number
+
+LEFT JOIN own_lda leg_lda
+	ON b.CustomerID = leg_lda.CustomerID
+		AND b.CMPNY = leg_lda.Map_Company
+
+LEFT JOIN own_emp_cur leg_deo
+	ON leg_lda.Owner_Personnel_Number = leg_deo.Personnel_Number
 		--AND b.[DATE] between dsc.activationdate and dsc.enddate --dsc.RecordEffectiveStartDate and dsc.RecordEffectiveEndDate
 
 
@@ -137,6 +190,8 @@ SELECT CONVERT(varchar(20), b.CMPNY) CMPNY
 	, ISNULL(dpc.ProductKey, -1) ProductKey
 	, ISNULL(dle.Legal_EntityKey, -1) Legal_EntityKey
 	, COALESCE(/*de2.EmployeeKey,*/ de.EmployeeKey, -1) as EmployeeKey
+	-- 2026-12-08: added CustAcct_EmployeeKey (branch 2, Budget_2026). Main contact of the mapped D365 account, else -1.
+	, ISNULL(bud_dect.EmployeeKey, -1) CustAcct_EmployeeKey
 	, ISNULL(dmsc.MarketSegmentationKey, -1) MarketSegmentationKey
 	, COALESCE(dsc.StandardCostKey, -1) StandardCostKey
 
@@ -202,6 +257,17 @@ LEFT JOIN WH_Curated.dbo.mtbl_EDW_Dim_StandardCost dsc
 		AND dpc.DefaultInventorySiteID = dsc.siteid
 		AND CONVERT(datetime2(3),convert(char(8), b.DateKey),112) between dsc.activationdate and dsc.enddate --dsc.RecordEffectiveStartDate and dsc.RecordEffectiveEndDate
 
+-- 2026-12-08: joins for CustAcct_EmployeeKey (branch 2). Main contact of the mapped D365 account (CustTable.maincontactworker -> hcmworker.personnelnumber -> tbl_DIM_Employee, RecordStatus = 1). A budget row has no sales order, so there is no second choice. Account and company are the ones the dcc join above uses.
+LEFT JOIN own_ct bud_ct
+	ON COALESCE(y.D365_CustomerID, b.[CustomerID]) COLLATE Latin1_General_100_CI_AS_KS_WS_SC_UTF8 = bud_ct.accountnum COLLATE Latin1_General_100_CI_AS_KS_WS_SC_UTF8
+		AND b.Cmpny COLLATE Latin1_General_100_CI_AS_KS_WS_SC_UTF8 = bud_ct.dataareaid COLLATE Latin1_General_100_CI_AS_KS_WS_SC_UTF8
+
+LEFT JOIN own_hcm bud_hcm
+	ON bud_ct.maincontactworker = bud_hcm.recid
+
+LEFT JOIN own_emp_tr bud_dect
+	ON bud_hcm.personnelnumber = bud_dect.Personnel_Number
+
 
 union all
 
@@ -236,6 +302,8 @@ b.CMPNY
 , b.[ProductKey]
 , b.[Legal_EntityKey]
 , ISNULL(de.EmployeeKey, -1) [EmployeeKey]
+-- 2026-12-08: added CustAcct_EmployeeKey (branch 3). Carried from tbl_ForecastSales (same owner definition as Sales), no join here.
+, b.CustAcct_EmployeeKey
 , ISNULL(dmsc.MarketSegmentationKey, -1) [MarketSegmentationKey]
 , ISNULL(dsc.StandardCostKey, -1) [StandardCostKey]
 from tbl_ForecastSales b 

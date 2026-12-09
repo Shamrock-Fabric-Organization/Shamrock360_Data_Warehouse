@@ -1,6 +1,3 @@
-
---USE WH_Transform
-
 CREATE OR ALTER  VIEW tbl_Fact_CustomerPackingSlipTransactions
 AS
 WITH PackingSlipLines AS (
@@ -26,6 +23,8 @@ WITH PackingSlipLines AS (
         ,cpst.SALESLINESHIPPINGDATECONFIRMED  
         ,cpst.SALESLINESHIPPINGDATEREQUESTED  
         ,st.createddatetime  SalesOrderCreatedDateTime
+        -- 2026-12-08: added for CustAcct_EmployeeKey (the order's sales responsible)
+        ,st.workersalesresponsible  SalesResponsibleWorker
     FROM WH_Raw.dbo.CustPackingSlipTrans cpst
     JOIN WH_Raw.dbo.CustPackingSlipJour cpsj
         ON  cpsj.SALESID       = cpst.SALESID
@@ -75,6 +74,8 @@ SELECT
 
     , ISNULL(dc.CustomerKey, -1) HistoricCustomerKey
 	, ISNULL(dcc.CustomerKey, -1) CustomerKey
+	-- 2026-12-08: added CustAcct_EmployeeKey (owner of the customer account, unknown member -1)
+	, ISNULL(dect.EmployeeKey, -1) CustAcct_EmployeeKey
 	, ISNULL(dp.ProductKey, -1) HistoricProductKey
 	, ISNULL(dpc.ProductKey, -1) ProductKey
 	, ISNULL(dle.Legal_EntityKey, -1) Legal_EntityKey
@@ -95,6 +96,21 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_Customer dcc
 	ON ps.CustomerId = dcc.Customer_ID
 		AND ps.dataareaid = dcc.CMPNY
 		AND dcc.RecordStatus=1
+
+-- 2026-12-08: joins for CustAcct_EmployeeKey. Sales owner definition (tbl_Fact_Sales): main contact of the customer account, then the order's sales responsible, but only when the row has a customer account (CT.accountnum IS NOT NULL), as tbl_Fact_Sales does with its INNER JOIN to CustTable; a row whose CustomerId has no CustTable row gets -1. The order is ORIGSALESID, the same order CustomerId comes from. LEFT joins on unique keys: the row count does not change.
+LEFT JOIN WH_Raw.dbo.CustTable CT
+	ON ps.CustomerId = CT.accountnum
+		AND ps.dataareaid = CT.dataareaid
+
+LEFT JOIN WH_Raw.dbo.hcmworker HCMct
+	ON CT.maincontactworker = HCMct.recid
+
+LEFT JOIN WH_Raw.dbo.hcmworker HCM
+	ON ps.SalesResponsibleWorker = HCM.recid
+
+LEFT JOIN WH_Transform.dbo.tbl_DIM_Employee dect
+	ON coalesce(HCMct.personnelnumber, CASE WHEN CT.accountnum IS NOT NULL THEN HCM.personnelnumber END) = dect.Personnel_Number
+		AND dect.RecordStatus=1
 
 LEFT JOIN WH_Transform.dbo.tbl_DIM_Product dp
 	ON ps.itemid = dp.Product_ID

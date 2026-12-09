@@ -100,5 +100,4 @@ CREATE TABLE [dbo].[tbl_Fact_Customer_Invoices](
 	[Cost_USD_Rate_Missing] [int] NOT NULL,
 	[Cost_EUR_Rate_Missing] [int] NOT NULL,
 	[Cost_CNY_Rate_Missing] [int] NOT NULL
-
-);
+)

@@ -121,6 +121,8 @@ r.dataareaid CMPNY
 		, COALESCE(dsn.SerialNumberKey, dsnu.SerialNumberKey, -1) SerialNumberKey
 		,ISNULL(dv.VendorKey, -1) VendorKey
 		,ISNULL(dc.CustomerKey, -1) CustomerKey
+		-- 2026-12-08: added CustAcct_EmployeeKey (owner of the customer account, unknown member -1)
+		, ISNULL(dect.EmployeeKey, -1) CustAcct_EmployeeKey
 		,ISNULL(dwc.WorkCenterKey, -1) WorkCenterKey
 		,ISNULL(dtg.TestGroupKey, -1) TestGroupKey
 , i.orderstatus_$label QuaityOrderStatus
@@ -194,6 +196,25 @@ from WH_Raw.dbo.inventqualityorderlineresults r
 		ON i.accountrelation = dc.Customer_ID
 			AND i.dataareaid = dc.CMPNY
 			AND dc.RecordStatus=1
+
+-- 2026-12-08: joins for CustAcct_EmployeeKey. Sales owner definition (tbl_Fact_Sales): main contact of the customer account (accountrelation is a customer only on some rows), then the sales responsible of the sales order when inventrefid is a sales order, but only when the row has a customer account (CT.accountnum IS NOT NULL), as tbl_Fact_Sales does with its INNER JOIN to CustTable; a row whose accountrelation is a vendor id or blank gets -1. LEFT joins on unique keys: the row count does not change.
+LEFT JOIN WH_Raw.dbo.CustTable CT
+	ON i.accountrelation = CT.accountnum
+		AND i.dataareaid = CT.dataareaid
+
+LEFT JOIN WH_Raw.dbo.hcmworker HCMct
+	ON CT.maincontactworker = HCMct.recid
+
+LEFT JOIN WH_Raw.dbo.SalesTable st
+	ON i.inventrefid = st.salesid
+		AND i.dataareaid = st.dataareaid
+
+LEFT JOIN WH_Raw.dbo.hcmworker HCM
+	ON st.workersalesresponsible = HCM.recid
+
+LEFT JOIN WH_Transform.dbo.tbl_DIM_Employee dect
+	ON coalesce(HCMct.personnelnumber, CASE WHEN CT.accountnum IS NOT NULL THEN HCM.personnelnumber END) = dect.Personnel_Number
+		AND dect.RecordStatus=1
 
 	LEFT JOIN WH_Transform.dbo.tbl_DIM_WorkCenter dwc
 		ON wc.wrkctrid = dwc.WorkCenterID

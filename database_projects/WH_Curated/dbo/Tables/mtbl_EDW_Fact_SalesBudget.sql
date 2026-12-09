@@ -8,11 +8,11 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_SalesBudget](
 	[ProductID] [varchar](8000) NULL,
 	[CPCID] [varchar](8000) NULL,
 	[CPCID_Legacy] [varchar](8000) NULL,
-	[Quantity_UoM] [varchar](2) NOT NULL,
+	[Quantity_UoM] [varchar](8000) NULL,
 	[Quantity] [decimal](38, 6) NULL,
 	[Quantity_LBs] [decimal](38, 6) NULL,
 	[Quantity_KGs] [numeric](38, 6) NULL,
-	[Currency] [varchar](3) NOT NULL,
+	[Currency] [varchar](8000) NULL,
 	[Amount] [decimal](38, 6) NULL,
 	[Amount_USD] [decimal](38, 6) NULL,
 	[Amount_EUR] [numeric](38, 6) NULL,
@@ -20,16 +20,17 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_SalesBudget](
 	[Txn_USD_Rate_Missing] [int] NOT NULL,
 	[Txn_EUR_Rate_Missing] [int] NOT NULL,
 	[Txn_CNY_Rate_Missing] [int] NOT NULL,
-	[LegalEntityTranslatedToD365] [varchar](8000) NOT NULL,
-	[AccountTranslatedToD365] [varchar](8000) NOT NULL,
-	[ProductTranslatedToD365] [varchar](8000) NOT NULL,
-	[Source] [varchar](8000) NULL,
+	[LegalEntityTranslatedToD365] [varchar](3) NOT NULL,
+	[AccountTranslatedToD365] [varchar](3) NOT NULL,
+	[ProductTranslatedToD365] [varchar](3) NOT NULL,
+	[Source] [varchar](50) NULL,
 	[CustomerKey] [bigint] NOT NULL,
 	[ProductKey] [bigint] NOT NULL,
 	[Legal_EntityKey] [bigint] NOT NULL,
 	[EmployeeKey] [bigint] NULL,
+	[CustAcct_EmployeeKey] [bigint] NULL,
 	[MarketSegmentationKey] [bigint] NOT NULL,
-	[StandardCostKey] [bigint] NOT NULL
+	[StandardCostKey] [bigint] NULL
 ) 
 GO
 

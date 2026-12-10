@@ -20,9 +20,44 @@ SELECT
     ,wt.[WORKID]                                   AS WorkId
     ,id.[LICENSEPLATEID]                           AS LicensePlateId
     ,id.[inventstatusid]                           AS InventStatusId
+
     ,wlcc.[QTYEXPECTED]                            AS QtyExpected
+    , CASE
+         WHEN adj_wl.[UNITID] = 'lb' THEN 1                                               -- already in LB
+         WHEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) IS NOT NULL THEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor)  -- direct sales-unit -> LB conversion
+         ELSE (case when adj_wl.[UNITID] = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * wlcc.[QTYEXPECTED]      QtyExpected_LBs
+
+     , CASE
+         WHEN adj_wl.[UNITID] = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when adj_wl.[UNITID] = 'lb' then 1 else coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * wlcc.[QTYEXPECTED]      QtyExpected_KGs
     ,wlcc.[QTYCOUNTED]                             AS QtyCounted
+    , CASE
+         WHEN adj_wl.[UNITID] = 'lb' THEN 1                                               -- already in LB
+         WHEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) IS NOT NULL THEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor)  -- direct sales-unit -> LB conversion
+         ELSE (case when adj_wl.[UNITID] = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * wlcc.[QTYCOUNTED]      QtyCounted_LBs
+
+     , CASE
+         WHEN adj_wl.[UNITID] = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when adj_wl.[UNITID] = 'lb' then 1 else coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * wlcc.[QTYCOUNTED]      QtyCounted_KGs
     ,wlcc.[QTYCOUNTED] - wlcc.[QTYEXPECTED]        AS QtyVariance
+    , CASE
+         WHEN adj_wl.[UNITID] = 'lb' THEN 1                                               -- already in LB
+         WHEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) IS NOT NULL THEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor)  -- direct sales-unit -> LB conversion
+         ELSE (case when adj_wl.[UNITID] = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * wlcc.[QTYCOUNTED] - wlcc.[QTYEXPECTED]      QtyVariance_LBs
+
+     , CASE
+         WHEN adj_wl.[UNITID] = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when adj_wl.[UNITID] = 'lb' then 1 else coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * wlcc.[QTYCOUNTED] - wlcc.[QTYEXPECTED]      QtyVariance_KGs
+
     ,wlcc.[COUNTINGREASONCODE]                     AS ReasonCode
     ,rc.[DESCRIPTION]                              AS ReasonDescription
     ,wlcc.[LINENUM]                                AS LineNum
@@ -51,6 +86,19 @@ SELECT
       ,adj_wl.[WORKTYPE_$label]                             AS AdjWorkType
           -- 1=Pick, 2=Put — adjustment is typically a Put to reconcile inventory
       ,adj_wl.[QTYWORK]                              AS AdjQtyWork
+      , CASE
+         WHEN adj_wl.[UNITID] = 'lb' THEN 1                                               -- already in LB
+         WHEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) IS NOT NULL THEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor)  -- direct sales-unit -> LB conversion
+         ELSE (case when adj_wl.[UNITID] = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * adj_wl.[QTYWORK]      QtyWork_LBs
+
+     , CASE
+         WHEN adj_wl.[UNITID] = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when adj_wl.[UNITID] = 'lb' then 1 else coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * adj_wl.[QTYWORK]      QtyWork_KGs
+
+
           -- the adjustment quantity being applied
       ,adj_wl.[WMSLOCATIONID]                        AS AdjWMSLocationId
           -- location being adjusted (should match the count location)
@@ -162,6 +210,21 @@ LEFT JOIN WH_Raw.dbo.vwinventitempriceagg iip
     and wlcc.itemid = IIP.itemid
     and ID.inventsiteid = IIP.inventsiteid
     and wt.[WORKINPROCESSUTCDATETIME] between IIP.activationdate and IIP.todate
+
+LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_lb
+    ON dpc.BaseItemProduct = UOMC_lb.product
+	    AND adj_wl.[UNITID] = UOMC_lb.SYMBOLFROM
+		AND UOMC_lb.SYMBOLTO = 'lb'
+
+LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_lb_generic
+    ON UOMC_lb_generic.product = 0
+	    AND adj_wl.[UNITID] = UOMC_lb_generic.SYMBOLFROM
+		AND UOMC_lb_generic.SYMBOLTO = 'lb'
+ 
+ LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_kg
+     ON dpc.BaseItemProduct = UOMC_kg.product
+         AND adj_wl.[UNITID] = UOMC_kg.SYMBOLFROM
+         AND UOMC_kg.SYMBOLTO = 'kg'
 
 -- OUTER APPLY: limits to 1 dsc2 row per sales line where site differs.
 -- OUTER APPLY justified: ranking requires ID.inventsiteid from outer scope —

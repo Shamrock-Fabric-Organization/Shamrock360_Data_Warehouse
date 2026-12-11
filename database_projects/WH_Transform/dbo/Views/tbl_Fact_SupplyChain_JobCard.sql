@@ -14,7 +14,31 @@ SELECT
     pjt.posteddatetime,
     pjr.Hours  JobHours,
     pjr.qtygood JobQtyGood,
+    CASE
+         WHEN dpc.inventory_uom = 'lb' THEN 1                                               -- already in LB
+         WHEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) IS NOT NULL THEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor)  -- direct sales-unit -> LB conversion
+         ELSE (case when dpc.inventory_uom = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * pjr.qtygood      JobQtyGood_LBs
+
+    , CASE
+         WHEN dpc.inventory_uom = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when dpc.inventory_uom = 'lb' then 1 else coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * pjr.qtygood      JobQtyGood_KGs,
+
     pjr.qtyerror JobQtyError,
+        CASE
+         WHEN dpc.inventory_uom = 'lb' THEN 1                                               -- already in LB
+         WHEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) IS NOT NULL THEN coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor)  -- direct sales-unit -> LB conversion
+         ELSE (case when dpc.inventory_uom = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * pjr.qtyerror      JobQtyError_LBs
+
+    , CASE
+         WHEN dpc.inventory_uom = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when dpc.inventory_uom = 'lb' then 1 else coalesce(UOMC_lb.UOMConversionFactor, UOMC_lb_generic.UOMConversionFactor) end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * pjr.qtyerror      JobQtyError_KGs,
+
     pjr.wrkctrid,
     pjr.worker,
     h.person,
@@ -106,6 +130,27 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_WorkCenter dwc
 	ON pjr.dataareaid = dwc.CMPNY
 		AND pjr.wrkctrid = dwc.WorkCenterID
 		AND dwc.RecordStatus=1
+
+LEFT JOIN WH_Transform.dbo.tbl_DIM_Product dpc
+	ON pt.ItemId = dpc.Product_ID
+		AND pjt.dataareaid = dpc.CMPNY
+		AND dpc.RecordStatus=1
+
+LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_lb
+    ON dpc.BaseItemProduct = UOMC_lb.product
+	    AND dpc.inventory_uom = UOMC_lb.SYMBOLFROM
+		AND UOMC_lb.SYMBOLTO = 'lb'
+
+LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_lb_generic
+    ON UOMC_lb_generic.product = 0
+	    AND dpc.inventory_uom = UOMC_lb_generic.SYMBOLFROM
+		AND UOMC_lb_generic.SYMBOLTO = 'lb'
+ 
+ LEFT JOIN WH_Raw.dbo.vwUnitOfMeasureConversion UOMC_kg
+     ON dpc.BaseItemProduct = UOMC_kg.product
+         AND dpc.inventory_uom = UOMC_kg.SYMBOLFROM
+         AND UOMC_kg.SYMBOLTO = 'kg'
+
 
 where 
 ----pjt.prodid = 'PBO0001075'

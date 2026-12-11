@@ -62,6 +62,23 @@ SELECT
 	,SL.lineamount	Amount 
 	,SL.currencycode	Amount_Currency
 	,CASE WHEN SL.salestype_$label = 'ReturnItem' then SL.salesqty else 0 end Returned_Quantity
+	,CASE WHEN SL.salestype_$label = 'ReturnItem' then 
+			 CASE 
+			 WHEN SL.salesunit = 'lb' THEN 1                                               -- already in LB
+			 WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct sales-unit -> LB conversion
+			 ELSE (case when SL.salesunit = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+			 END * SL.salesqty      
+	else 0 end Returned_Quantity_LBS
+
+     ,CASE WHEN SL.salestype_$label = 'ReturnItem' then 
+			 CASE 
+				WHEN SL.salesunit = 'kg' THEN 1                                               -- already in KG
+				WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+				ELSE (case when SL.salesunit = 'lb' then 1 else UOMC_lb.UOMConversionFactor end ) * 0.45359237  -- fallback: convert LBs -> KG
+				END * SL.salesqty     
+	  else 0 end Returned_Quantity_KGS
+
+
 	,CASE WHEN SL.salestype_$label = 'ReturnItem' then SL.lineamount else 0 end Returned_Amount
 	,HCM.personnelnumber	SalesLine_Salesman_ID		--this is the personnelnumber, would they rather have the RECID?
 	, coalesce(HCMct.personnelnumber, HCM.personnelnumber)	Customer_Salesman_ID		--this is the personnelnumber, would they rather have the RECID?

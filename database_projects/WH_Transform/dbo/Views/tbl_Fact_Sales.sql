@@ -1,21 +1,30 @@
 
 CREATE  OR ALTER                         VIEW [dbo].[tbl_Fact_Sales] AS 	
+
+--CREATE  OR ALTER                         VIEW [dbo].[tbl_Fact_Sales] AS 	
 SELECT 
 	CONVERT(BIGINT, CONVERT(VARBINARY, CONCAT(NEWID(), GETDATE())))	RecordID
 	,ST.dataareaid	CMPNY
 	,SL.salesstatus_$label	SalesLine_Status
 
 
--- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
---	,COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
---			,case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
+---- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
+----	,COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+----			,case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
+----			, ST.createddatetime) 	DATE
+----	,convert(int, convert(char(8),COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+----			,case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
+----			, ST.createddatetime),112))	DATEKey
+--	,COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
 --			, ST.createddatetime) 	DATE
---	,convert(int, convert(char(8),COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
---			,case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
+--	,convert(int, convert(char(8),COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
 --			, ST.createddatetime),112))	DATEKey
-	,COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
+--  2026-12-14 added invoice date back with group by to get MAX invoicedate
+	,COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+			,case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
 			, ST.createddatetime) 	DATE
-	,convert(int, convert(char(8),COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
+	,convert(int, convert(char(8),COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+			,case when sl.shippingdateconfirmed= '01/01/1900' then  sl.shippingdaterequested  else sl.shippingdateconfirmed end  ----SL.shippingdaterequested change to case stmt on 04/06/2026
 			, ST.createddatetime),112))	DATEKey
 
 	,ST.createddatetime	OrderDate
@@ -216,11 +225,19 @@ JOIN WH_Raw.dbo.SalesLine SL
 JOIN WH_Raw.dbo.InventTable IT
 	ON SL.itemid = IT.itemid
 		AND SL.dataareaid = IT.dataareaid
--- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
+-- As of 2026-11-18, removed due to duplicates when combining invoice and sales data. 2026-12-14 added invoice date back with group by to get MAX invoicedate
 --LEFT JOIN WH_Raw.dbo.custinvoicetrans CIT
 --	ON SL.dataareaid = CIT.dataareaid
 --		AND SL.salesid = CIT.salesid
 --		AND SL.inventtransid = CIT.inventtransid
+--  2026-12-14 added invoice date back with group by to get MAX invoicedate
+LEFT JOIN (	SELECT CIT.dataareaid, CIT.salesid, CIT.inventtransid, MAX(CIT.invoicedate) AS InvoiceDate
+			FROM WH_Raw.dbo.custinvoicetrans CIT
+			GROUP BY CIT.dataareaid, CIT.salesid, CIT.inventtransid ) CIT
+	ON SL.dataareaid = CIT.dataareaid
+		AND SL.salesid = CIT.salesid
+		AND SL.inventtransid = CIT.inventtransid
+
 LEFT JOIN WH_Raw.dbo.InventDIM ID
 	ON SL.inventdimid = ID.inventdimid
 		-- 2026-11-18: join InventDim on its own company (was IT.dataareaid, a typo).
@@ -406,11 +423,14 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erTxnUSD
 		AND erTxnUSD.tocurrencycode   = 'USD'
 		AND erTxnUSD.exchangeratetype = 'Default global rate'
 		AND convert(date, convert(char(8),
--- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
---				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
---						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+---- As of 2026-11-18, removed due to duplicates when combining invoice and sales data. 2026-12-14 added invoice date back with group by to get MAX invoicedate
+----				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+----						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+----						, ST.createddatetime),112)) between erTxnUSD.validfrom and erTxnUSD.validto
+--				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 --						, ST.createddatetime),112)) between erTxnUSD.validfrom and erTxnUSD.validto
-				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 						, ST.createddatetime),112)) between erTxnUSD.validfrom and erTxnUSD.validto
 
 LEFT JOIN WH_Raw.dbo.vwExchangeRate erTxnEUR
@@ -418,11 +438,14 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erTxnEUR
 		AND erTxnEUR.tocurrencycode   = 'EUR'
 		AND erTxnEUR.exchangeratetype = 'Default global rate'
 		AND convert(date, convert(char(8),
--- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
---				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
---						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+---- As of 2026-11-18, removed due to duplicates when combining invoice and sales data. 2026-12-14 added invoice date back with group by to get MAX invoicedate
+----				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+----						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+----						, ST.createddatetime),112)) between erTxnEUR.validfrom and erTxnEUR.validto
+--				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 --						, ST.createddatetime),112)) between erTxnEUR.validfrom and erTxnEUR.validto
-				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 						, ST.createddatetime),112)) between erTxnEUR.validfrom and erTxnEUR.validto
 
 LEFT JOIN WH_Raw.dbo.vwExchangeRate erTxnCNY
@@ -430,11 +453,14 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erTxnCNY
 		AND erTxnCNY.tocurrencycode   = 'CNY'
 		AND erTxnCNY.exchangeratetype = 'Default global rate'
 		AND convert(date, convert(char(8),
--- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
---				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
---						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+---- As of 2026-11-18, removed due to duplicates when combining invoice and sales data. 2026-12-14 added invoice date back with group by to get MAX invoicedate
+----				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+----						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+----						, ST.createddatetime),112)) between erTxnCNY.validfrom and erTxnCNY.validto
+--				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 --						, ST.createddatetime),112)) between erTxnCNY.validfrom and erTxnCNY.validto
-				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 						, ST.createddatetime),112)) between erTxnCNY.validfrom and erTxnCNY.validto
 
 ---- ---- COST/MST-BASIS RATE JOINS (FROM dle.accountingcurrency) ---- ----
@@ -443,11 +469,14 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erCostUSD
 		AND erCostUSD.tocurrencycode   = 'USD'
 		AND erCostUSD.exchangeratetype = 'Default global rate'
 		AND convert(date, convert(char(8),
--- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
---				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
---						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+---- As of 2026-11-18, removed due to duplicates when combining invoice and sales data. 2026-12-14 added invoice date back with group by to get MAX invoicedate
+----				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+----						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+----						, ST.createddatetime),112)) between erCostUSD.validfrom and erCostUSD.validto
+--				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 --						, ST.createddatetime),112)) between erCostUSD.validfrom and erCostUSD.validto
-				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 						, ST.createddatetime),112)) between erCostUSD.validfrom and erCostUSD.validto
 
 LEFT JOIN WH_Raw.dbo.vwExchangeRate erCostEUR
@@ -455,11 +484,14 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erCostEUR
 		AND erCostEUR.tocurrencycode   = 'EUR'
 		AND erCostEUR.exchangeratetype = 'Default global rate'
 		AND convert(date, convert(char(8),
--- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
---				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
---						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+---- As of 2026-11-18, removed due to duplicates when combining invoice and sales data. 2026-12-14 added invoice date back with group by to get MAX invoicedate
+----				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+----						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+----						, ST.createddatetime),112)) between erCostEUR.validfrom and erCostEUR.validto
+--				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 --						, ST.createddatetime),112)) between erCostEUR.validfrom and erCostEUR.validto
-				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 						, ST.createddatetime),112)) between erCostEUR.validfrom and erCostEUR.validto
 
 LEFT JOIN WH_Raw.dbo.vwExchangeRate erCostCNY
@@ -467,11 +499,14 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erCostCNY
 		AND erCostCNY.tocurrencycode   = 'CNY'
 		AND erCostCNY.exchangeratetype = 'Default global rate'
 		AND convert(date, convert(char(8),
--- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
---				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
---						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+---- As of 2026-11-18, removed due to duplicates when combining invoice and sales data. 2026-12-14 added invoice date back with group by to get MAX invoicedate
+----				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+----						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+----						, ST.createddatetime),112)) between erCostCNY.validfrom and erCostCNY.validto
+--				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 --						, ST.createddatetime),112)) between erCostCNY.validfrom and erCostCNY.validto
-				COALESCE(case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
+				COALESCE(case when CIT.invoicedate='01/01/1900' then null else CIT.invoicedate end
+						,case when sl.shippingdateconfirmed= '01/01/1900' then sl.shippingdaterequested else sl.shippingdateconfirmed end
 						, ST.createddatetime),112)) between erCostCNY.validfrom and erCostCNY.validto
 
  

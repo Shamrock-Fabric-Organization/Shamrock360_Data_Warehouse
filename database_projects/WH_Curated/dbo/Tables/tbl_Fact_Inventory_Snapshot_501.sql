@@ -1,6 +1,3 @@
-
-
-
 CREATE TABLE [dbo].[tbl_Fact_Inventory_Snapshot_501](
 	[inventorySnapshotKey] [bigint] NULL,
 	[CMPNY] [varchar](8000) NULL,
@@ -29,6 +26,9 @@ CREATE TABLE [dbo].[tbl_Fact_Inventory_Snapshot_501](
 	[reservordered] [decimal](38, 6) NULL,
 	[reservphysical] [decimal](38, 6) NULL,
 	[postedcostamount] [decimal](38, 6) NULL,
+	[postedcostamount_USD] [decimal](38, 6) NULL,
+	[postedcostamount_EUR] [decimal](38, 6) NULL,
+	[postedcostamount_CNY] [decimal](38, 6) NULL,
 	[arrived_LBs] [decimal](38, 6) NULL,
 	[availordered_LBs] [decimal](38, 6) NULL,
 	[availphysical_LBs] [decimal](38, 6) NULL,

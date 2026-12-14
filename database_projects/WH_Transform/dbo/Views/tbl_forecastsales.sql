@@ -53,6 +53,8 @@ SELECT
 	, ISNULL(dicc.CustomerKey, -1) InvoiceCustomerKey
 	-- 2026-12-04: added CustAcct_EmployeeKey (owner of the customer account, unknown member -1)
 	, ISNULL(dect.EmployeeKey, -1) CustAcct_EmployeeKey
+	-- 2026-12-09: added MarketSegmentationKey (market segment of the customer account, item and company; current version; unknown member -1). Same definition as tbl_Fact_Sales and tbl_Fact_Customer_Invoices.
+	, ISNULL(dmsc.MarketSegmentationKey, -1) MarketSegmentationKey
 	, ISNULL(dp.ProductKey, -1) HistoricProductKey
 	, ISNULL(dpc.ProductKey, -1) ProductKey
 	, ISNULL(ds.SiteKey, -1) SiteKey
@@ -135,6 +137,13 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_Employee dect
 	ON HCMct.personnelnumber = dect.Personnel_Number
 		AND dect.RecordStatus=1
 
+-- 2026-12-09: join for MarketSegmentationKey. Same join tbl_Fact_Sales and tbl_Fact_Customer_Invoices use: customer account, item, company, RecordStatus = 1. LEFT join: no match gives -1 and the row stays.
+LEFT JOIN WH_Transform.dbo.tbl_DIM_MarketSegmentation dmsc
+	ON fs.[CustAccountId] = dmsc.CustomerID
+		AND fs.[ItemId] = dmsc.ProductID
+		AND fs.dataareaid = dmsc.CMPNY
+		AND dmsc.RecordStatus=1
+
 LEFT JOIN WH_Transform.dbo.tbl_DIM_Product dp
 	ON fs.itemid = dp.Product_ID
 		AND fs.dataareaid = dp.CMPNY
@@ -174,4 +183,3 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erTxnCNY
 		AND erTxnCNY.tocurrencycode   = 'CNY'
 		AND erTxnCNY.exchangeratetype = 'Default global rate'
 		AND fs.[StartDate] between erTxnCNY.validfrom and erTxnCNY.validto
-GO

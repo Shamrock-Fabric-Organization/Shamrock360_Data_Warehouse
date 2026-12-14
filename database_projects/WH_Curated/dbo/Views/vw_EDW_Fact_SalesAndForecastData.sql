@@ -28,6 +28,8 @@ SELECT
     , f.InvoiceCustomerKey
     -- 2026-12-04: added CustAcct_EmployeeKey (branch 1, forecast: from tbl_ForecastSales, computed in WH_Transform)
     , f.CustAcct_EmployeeKey
+    -- 2026-12-09: added MarketSegmentationKey (branch 1, forecast: from tbl_ForecastSales, computed in WH_Transform)
+    , f.MarketSegmentationKey
     , f.HistoricProductKey
     , f.ProductKey
     , f.SiteKey
@@ -120,10 +122,13 @@ SELECT
     , ISNULL(dicc.CustomerKey, -1)    AS InvoiceCustomerKey           -- current version of the invoice account
     -- 2026-12-04: added CustAcct_EmployeeKey (branch 2, D365 invoices: carried from mtbl_EDW_Fact_Customer_Invoices)
     , i.CustAcct_EmployeeKey
+    -- 2026-12-09: added MarketSegmentationKey (branch 2, D365 invoices: carried from mtbl_EDW_Fact_Customer_Invoices)
+    , i.MarketSegmentationKey
     , i.ProductKey                    AS HistoricProductKey           -- version in effect when the invoice line was created
     , ISNULL(dpc.ProductKey, -1)      AS ProductKey                   -- current version of the product
     , i.SiteKey
-    , ISNULL(dw.WarehouseKey, -1)     AS WarehouseKey                 -- invoice fact carries Warehouse_ID only
+    -- 2026-12-09: WarehouseKey now carried from mtbl_EDW_Fact_Customer_Invoices (branch 2, D365 invoices). Was a lookup in the Curated warehouse dimension on InvoiceDate.
+    , i.WarehouseKey
     , i.Txn_USD_Rate_Missing
     , i.Txn_EUR_Rate_Missing
     , i.Txn_CNY_Rate_Missing
@@ -140,10 +145,6 @@ LEFT JOIN mtbl_EDW_DIM_Product dpc
     ON i.Product_ID = dpc.Product_ID
         AND i.CMPNY = dpc.CMPNY
         AND dpc.Record_Status = 1
-LEFT JOIN mtbl_EDW_DIM_Warehouse dw
-    ON i.CMPNY = dw.CMPNY
-        AND i.Warehouse_ID = dw.Warehouse_ID
-        AND i.InvoiceDate BETWEEN dw.RecordEffectiveStartDate AND dw.RecordEffectiveEndDate
 -- As of 2026-11-19, D365 invoices dated before the company's D365 go-live are excluded; the legacy branch already reports those months. Add a row when another company goes live.
 LEFT JOIN (VALUES ('101', CAST('2025-11-01' AS date)), ('301', CAST('2026-10-01' AS date))) AS gl (CMPNY, GoLiveDate)
     ON i.CMPNY = gl.CMPNY
@@ -183,6 +184,8 @@ SELECT
     , s.InvoiceCustomerKey
     -- 2026-12-04: added CustAcct_EmployeeKey (branch 3, legacy actuals: carried from mtbl_EDW_Fact_Sales)
     , s.CustAcct_EmployeeKey
+    -- 2026-12-09: added MarketSegmentationKey (branch 3, legacy actuals: carried from mtbl_EDW_Fact_Sales)
+    , s.MarketSegmentationKey
     , s.HistoricProductKey
     , s.ProductKey
     , s.SiteKey

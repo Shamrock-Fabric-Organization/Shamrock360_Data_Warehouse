@@ -24,6 +24,7 @@ CREATE TABLE [dbo].[tbl_Fact_TradeAgreementDetails](
 	[Legal_EntityKey] [bigint] NOT NULL,
 	[TradeAgreementKey] [bigint] NOT NULL,
 	[CustAcct_EmployeeKey] [bigint] NOT NULL,
+	[MarketSegmentationKey] [bigint] NOT NULL,
 	[Txn_Source_Currency] [varchar](8000) NULL,
 	[Price_USD] [numeric](38, 6) NULL,
 	[Price_EUR] [numeric](38, 6) NULL,
@@ -31,7 +32,7 @@ CREATE TABLE [dbo].[tbl_Fact_TradeAgreementDetails](
 	[Txn_USD_Rate_Missing] [int] NOT NULL,
 	[Txn_EUR_Rate_Missing] [int] NOT NULL,
 	[Txn_CNY_Rate_Missing] [int] NOT NULL
-)
+) 
 GO
 
 

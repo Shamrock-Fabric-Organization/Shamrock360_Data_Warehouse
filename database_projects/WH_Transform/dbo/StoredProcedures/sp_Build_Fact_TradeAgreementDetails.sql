@@ -490,6 +490,8 @@ SELECT p.Company CMPNY
 , p.Legal_EntityKey
 , p.TradeAgreementKey
 , p.CustAcct_EmployeeKey
+-- 2026-12-11: added MarketSegmentationKey (market segment of the customer account, item and company; current version; unknown member -1). Same definition as tbl_Fact_Sales, tbl_Fact_Customer_Invoices and tbl_Fact_CustomerPackingSlipTransactions.
+, ISNULL(dmsc.MarketSegmentationKey, -1) MarketSegmentationKey
 , p.Txn_Source_Currency
 , p.Price_USD
 , p.Price_EUR
@@ -504,6 +506,14 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_Customer cust
     ON  cust.Invoice_Account = p.InvoiceAccount
     AND cust.CMPNY  = p.Company
     AND cust.recordstatus = 1
+
+-- 2026-12-11: join for MarketSegmentationKey. Same join as the packing slip view: customer account, item, company, RecordStatus = 1. Customer account = the account found for the invoice account (cust.Customer_ID, the CustomerAccount column of this branch). LEFT join: no match gives -1 and the row stays. A row with no customer account (company chain, price group or all customers) gets -1. A company chain row gets -1, also when it carries a customer account (Keith, 2026-12-10).
+LEFT JOIN WH_Transform.dbo.tbl_DIM_MarketSegmentation dmsc
+    ON  cust.Customer_ID  = dmsc.CustomerID
+    AND p.ItemNumber      = dmsc.ProductID
+    AND p.Company         = dmsc.CMPNY
+    AND dmsc.RecordStatus = 1
+    AND (p.CompanyChain IS NULL OR LTRIM(RTRIM(p.CompanyChain)) = '')
 
 WHERE p.CustomerAccount is null
 
@@ -535,6 +545,7 @@ SELECT Company
 ,  Legal_EntityKey
 ,  TradeAgreementKey
 ,  CustAcct_EmployeeKey
+,  ISNULL(dmsc.MarketSegmentationKey, -1) MarketSegmentationKey
 ,  Txn_Source_Currency
 ,  Price_USD
 ,  Price_EUR
@@ -544,6 +555,13 @@ SELECT Company
 ,  Txn_CNY_Rate_Missing
 
 FROM stage_TradeAgreement_prelim
+-- 2026-12-11: join for MarketSegmentationKey. Customer account = the rule's own customer account (CustomerAccount of this branch). LEFT join: no match gives -1 and the row stays. A row with no customer account gets -1. A company chain row gets -1, also when it carries a customer account (Keith, 2026-12-10).
+LEFT JOIN WH_Transform.dbo.tbl_DIM_MarketSegmentation dmsc
+    ON  stage_TradeAgreement_prelim.CustomerAccount = dmsc.CustomerID
+    AND stage_TradeAgreement_prelim.ItemNumber      = dmsc.ProductID
+    AND stage_TradeAgreement_prelim.Company         = dmsc.CMPNY
+    AND dmsc.RecordStatus = 1
+    AND (stage_TradeAgreement_prelim.CompanyChain IS NULL OR LTRIM(RTRIM(stage_TradeAgreement_prelim.CompanyChain)) = '')
 WHERE InvoiceAccount is null
 		
 COMMIT TRAN;
@@ -564,5 +582,5 @@ END CATCH
     DROP TABLE IF EXISTS stage_TradeAgreement_prelim;
 
 END
-
+GO
 

@@ -28,6 +28,7 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_SalesAndForecastData](
 	[HistoricInvoiceCustomerKey] [bigint] NOT NULL,
 	[InvoiceCustomerKey] [bigint] NOT NULL,
 	[CustAcct_EmployeeKey] [bigint] NULL,
+	[MarketSegmentationKey] [bigint] NOT NULL,
 	[HistoricProductKey] [bigint] NULL,
 	[ProductKey] [bigint] NULL,
 	[SiteKey] [bigint] NOT NULL,
@@ -35,7 +36,7 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_SalesAndForecastData](
 	[Txn_USD_Rate_Missing] [int] NOT NULL,
 	[Txn_EUR_Rate_Missing] [int] NOT NULL,
 	[Txn_CNY_Rate_Missing] [int] NOT NULL
-) 
+)
 GO
 
 

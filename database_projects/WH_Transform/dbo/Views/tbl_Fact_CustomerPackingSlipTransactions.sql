@@ -76,6 +76,8 @@ SELECT
 	, ISNULL(dcc.CustomerKey, -1) CustomerKey
 	-- 2026-12-08: added CustAcct_EmployeeKey (owner of the customer account, unknown member -1)
 	, ISNULL(dect.EmployeeKey, -1) CustAcct_EmployeeKey
+	-- 2026-12-10: added MarketSegmentationKey (market segment of the customer account, item and company; current version; unknown member -1). Same definition as tbl_Fact_Sales and tbl_Fact_Customer_Invoices.
+	, ISNULL(dmsc.MarketSegmentationKey, -1) MarketSegmentationKey
 	, ISNULL(dp.ProductKey, -1) HistoricProductKey
 	, ISNULL(dpc.ProductKey, -1) ProductKey
 	, ISNULL(dle.Legal_EntityKey, -1) Legal_EntityKey
@@ -145,6 +147,13 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_CustomerPackingSlip dcps
 	ON ps.PACKINGSLIPID = dcps.CustomerPackingSlipId
 		AND ps.dataareaid = dcps.CMPNY
 		AND dcps.RecordStatus=1
+
+-- 2026-12-10: join for MarketSegmentationKey. Same join tbl_Fact_Sales and tbl_Fact_Customer_Invoices use: customer account (the order's account, as CustomerId), item, company, RecordStatus = 1. LEFT join: no match gives -1 and the row stays.
+LEFT JOIN WH_Transform.dbo.tbl_DIM_MarketSegmentation dmsc
+	ON ps.CustomerId = dmsc.CustomerID
+		AND ps.itemid = dmsc.ProductID
+		AND ps.dataareaid = dmsc.CMPNY
+		AND dmsc.RecordStatus=1
 
 
 JOIN WH_Raw.dbo.InventTable IT

@@ -54,6 +54,7 @@ CREATE TABLE [dbo].[tbl_Fact_QualityOrderLineResults](
 	[VendorKey] [bigint] NOT NULL,
 	[CustomerKey] [bigint] NOT NULL,
 	[CustAcct_EmployeeKey] [bigint] NOT NULL,
+	[MarketSegmentationKey] [bigint] NOT NULL,
 	[WorkCenterKey] [bigint] NOT NULL,
 	[TestGroupKey] [bigint] NOT NULL,
 	[QuaityOrderStatus] [varchar](4) NULL

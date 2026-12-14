@@ -86,12 +86,13 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_Customer_Invoices](
 	[ProductKey] [bigint] NOT NULL,
 	[Legal_EntityKey] [bigint] NOT NULL,
 	[SiteKey] [bigint] NOT NULL,
+	[WarehouseKey] [bigint] NOT NULL,
 	[StandardCostKey] [bigint] NULL,
 	[MarketSegmentationKey] [bigint] NOT NULL,
 	[SalesOrderKey] [bigint] NOT NULL,
 	[DeliveryAddressKey] [bigint] NOT NULL,
 	[CustAcct_EmployeeKey] [bigint] NOT NULL,
-	[InvoiceKey] [bigint] NULL,
+	[InvoiceKey] [bigint] NOT NULL,
 	[Txn_Source_Currency] [varchar](8000) NULL,
 	[Cost_Source_Currency] [varchar](8000) NULL,
 	[Txn_USD_Rate_Missing] [int] NOT NULL,
@@ -100,4 +101,4 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_Customer_Invoices](
 	[Cost_USD_Rate_Missing] [int] NOT NULL,
 	[Cost_EUR_Rate_Missing] [int] NOT NULL,
 	[Cost_CNY_Rate_Missing] [int] NOT NULL
-)
+) 

@@ -123,6 +123,8 @@ r.dataareaid CMPNY
 		,ISNULL(dc.CustomerKey, -1) CustomerKey
 		-- 2026-12-08: added CustAcct_EmployeeKey (owner of the customer account, unknown member -1)
 		, ISNULL(dect.EmployeeKey, -1) CustAcct_EmployeeKey
+		-- 2026-12-11: added MarketSegmentationKey (market segment of the customer account, item and company; current version; unknown member -1). Same definition as tbl_Fact_Sales, tbl_Fact_Customer_Invoices and tbl_Fact_CustomerPackingSlipTransactions.
+		, ISNULL(dmsc.MarketSegmentationKey, -1) MarketSegmentationKey
 		,ISNULL(dwc.WorkCenterKey, -1) WorkCenterKey
 		,ISNULL(dtg.TestGroupKey, -1) TestGroupKey
 , i.orderstatus_$label QuaityOrderStatus
@@ -215,6 +217,14 @@ LEFT JOIN WH_Raw.dbo.hcmworker HCM
 LEFT JOIN WH_Transform.dbo.tbl_DIM_Employee dect
 	ON coalesce(HCMct.personnelnumber, CASE WHEN CT.accountnum IS NOT NULL THEN HCM.personnelnumber END) = dect.Personnel_Number
 		AND dect.RecordStatus=1
+
+-- 2026-12-11: join for MarketSegmentationKey. Same join tbl_Fact_Sales, tbl_Fact_Customer_Invoices and tbl_Fact_CustomerPackingSlipTransactions use: customer account, item, company, RecordStatus = 1.
+-- Customer: accountrelation when it is a customer account (CT), else the customer of the sales order in inventrefid (st), else none. A row without one customer and an item gets -1. LEFT join: no match gives -1 and the row stays.
+LEFT JOIN WH_Transform.dbo.tbl_DIM_MarketSegmentation dmsc
+	ON COALESCE(CT.accountnum, st.custaccount) = dmsc.CustomerID
+		AND i.itemid = dmsc.ProductID
+		AND i.dataareaid = dmsc.CMPNY
+		AND dmsc.RecordStatus=1
 
 	LEFT JOIN WH_Transform.dbo.tbl_DIM_WorkCenter dwc
 		ON wc.wrkctrid = dwc.WorkCenterID

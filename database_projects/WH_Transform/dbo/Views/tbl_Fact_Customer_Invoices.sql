@@ -125,6 +125,8 @@ select  cit.dataareaid CMPNY
 , ISNULL(dp.ProductKey, -1) ProductKey
 , ISNULL(dle.Legal_EntityKey, -1) Legal_EntityKey
 , ISNULL(ds.SiteKey, -1) SiteKey
+-- 2026-12-09: added WarehouseKey (warehouse of the invoice line: company + Warehouse_ID, version in effect at createddatetime; unknown member -1).
+, ISNULL(dw.WarehouseKey, -1) WarehouseKey
 , COALESCE(dsc.StandardCostKey, dsc2.StandardCostKey, -1) StandardCostKey
 , ISNULL(dmsc.MarketSegmentationKey, -1) MarketSegmentationKey
 , ISNULL(dso.SalesOrderKey, -1) SalesOrderKey
@@ -274,6 +276,12 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_Site ds
 	ON ID.inventsiteid = ds.Site_ID
 		AND cit.dataareaid = ds.CMPNY
 		AND ds.RecordStatus=1
+
+-- 2026-12-09: join for WarehouseKey. Same historic form as the customer, product and invoice-customer joins: company, Warehouse_ID (id.inventlocationid), createddatetime inside the version range. LEFT join: no match gives -1 and the row stays.
+LEFT JOIN WH_Transform.dbo.tbl_DIM_Warehouse dw
+	ON cit.dataareaid = dw.CMPNY
+		AND id.inventlocationid = dw.Warehouse_ID
+		AND cit.createddatetime between dw.RecordEffectiveStartDate and dw.RecordEffectiveEndDate
 
 
         

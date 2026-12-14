@@ -34,6 +34,7 @@ CREATE TABLE [dbo].[tbl_forecastsales](
 	[HistoricInvoiceCustomerKey] [bigint] NOT NULL,
 	[InvoiceCustomerKey] [bigint] NOT NULL,
 	[CustAcct_EmployeeKey] [bigint] NOT NULL,
+	[MarketSegmentationKey] [bigint] NOT NULL,
 	[HistoricProductKey] [bigint] NOT NULL,
 	[ProductKey] [bigint] NOT NULL,
 	[SiteKey] [bigint] NOT NULL,

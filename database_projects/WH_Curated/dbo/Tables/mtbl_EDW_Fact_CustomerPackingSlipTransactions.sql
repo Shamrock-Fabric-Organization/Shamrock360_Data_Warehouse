@@ -22,6 +22,7 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_CustomerPackingSlipTransactions](
 	[HistoricCustomerKey] [bigint] NOT NULL,
 	[CustomerKey] [bigint] NOT NULL,
 	[CustAcct_EmployeeKey] [bigint] NOT NULL,
+	[MarketSegmentationKey] [bigint] NOT NULL,
 	[HistoricProductKey] [bigint] NOT NULL,
 	[ProductKey] [bigint] NOT NULL,
 	[Legal_EntityKey] [bigint] NOT NULL,
@@ -29,4 +30,4 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_CustomerPackingSlipTransactions](
 	[WarehouseKey] [bigint] NOT NULL,
 	[SalesOrderKey] [bigint] NOT NULL,
 	[CustomerPackingSlipKey] [bigint] NOT NULL
-)
+) 

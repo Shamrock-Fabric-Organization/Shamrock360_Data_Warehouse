@@ -39,9 +39,9 @@ SELECT
 	,SL.confirmeddlv SalesLine_DeliveryDate
 	,convert(int, convert(char(8),SL.confirmeddlv,112))	SalesLine_DeliveryDateKey
 
--- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
---	,CIT.invoicedate	InvoiceDate
---	,convert(int, convert(char(8),CIT.invoicedate,112))	InvoiceDateKey
+
+    ,CIT.invoicedate	InvoiceDate
+	,convert(int, convert(char(8),CIT.invoicedate,112))	InvoiceDateKey
 	,ST.dataareaid	Legal_Entity_ID
 	,ST.custaccount	CustomerID	--is the invoice account needed??
 	, ST.invoiceaccount	InvoiceAccount
@@ -50,6 +50,30 @@ SELECT
 -- As of 2026-11-18, removed due to duplicates when combining invoice and sales data.
 --	,CIT.invoiceid	InvoiceNo
 	,ST.salesid	Customer_Order_Number
+	,SL.remainsalesfinancial
+	, CASE
+         WHEN SL.salesunit = 'lb' THEN 1                                               -- already in LB
+         WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct sales-unit -> LB conversion
+         ELSE (case when SL.salesunit = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * SL.remainsalesfinancial     Remain_Sales_Financial_Quantity_LBs
+
+     , CASE
+         WHEN SL.salesunit = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when SL.salesunit = 'lb' then 1 else UOMC_lb.UOMConversionFactor end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * SL.remainsalesfinancial      Remain_Sales_Financial_Quantity_KGs
+	,SL.remainsalesphysical
+	, CASE
+         WHEN SL.salesunit = 'lb' THEN 1                                               -- already in LB
+         WHEN UOMC_lb.UOMConversionFactor IS NOT NULL THEN UOMC_lb.UOMConversionFactor  -- direct sales-unit -> LB conversion
+         ELSE (case when SL.salesunit = 'kg' then 1 else UOMC_kg.UOMConversionFactor end) * 2.20462262185 -- fallback: convert KG -> LB (1 / 0.45359237)
+       END * SL.remainsalesphysical      Remain_Sales_Physical_Quantity_LBs
+
+     , CASE
+         WHEN SL.salesunit = 'kg' THEN 1                                               -- already in KG
+         WHEN UOMC_kg.UOMConversionFactor IS NOT NULL THEN UOMC_kg.UOMConversionFactor  -- direct sales-unit -> KG conversion
+         ELSE (case when SL.salesunit = 'lb' then 1 else UOMC_lb.UOMConversionFactor end ) * 0.45359237  -- fallback: convert LBs -> KG
+       END * SL.remainsalesphysical      Remain_Sales_Physical_Quantity_KGs
 	,SL.salesqty	Quantity
 	,SL.salesunit	Quantity_UoM
      , CASE

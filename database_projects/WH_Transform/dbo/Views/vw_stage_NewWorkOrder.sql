@@ -1,6 +1,6 @@
 --use WH_Transform
 
-CREATE   VIEW [dbo].[vw_stage_NewWorkOrder]
+CREATE OR ALTER   VIEW [dbo].[vw_stage_NewWorkOrder]
 AS
 SELECT
      Source.[WorkOrderKey]
@@ -16,6 +16,7 @@ SELECT
     ,Source.[IsPartialCount]
     ,Source.[WorkTransType]
     ,Source.[WorkPriority]
+    ,Source.[ValidCountStatus]
     ,Source.[Source]
     ,CAST('1900-01-01' AS DATETIME2(3))              AS RecordEffectiveStartDate
     ,CAST('2099-12-31 00:00:01.000' AS DATETIME2(3)) AS RecordEffectiveEndDate
@@ -30,5 +31,6 @@ WHERE NOT EXISTS (
       AND Target.[CMPNY]  = Source.[CMPNY]
       AND Target.[RecordStatus] = 1
 )
+
 GO
 

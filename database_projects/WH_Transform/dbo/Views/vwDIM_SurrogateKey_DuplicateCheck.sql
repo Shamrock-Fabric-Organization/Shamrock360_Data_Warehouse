@@ -107,6 +107,12 @@ FROM (
 
         UNION ALL
 
+        SELECT 'dbo', 'tbl_DIM_Location', 'LocationKey'
+            ,COUNT(1), ISNULL(MAX(cnt), 0)
+        FROM (SELECT LocationKey, COUNT(1) AS cnt FROM dbo.tbl_DIM_Location GROUP BY LocationKey HAVING COUNT(1) > 1) x
+
+        UNION ALL
+
         SELECT 'dbo', 'tbl_DIM_MarketSegmentation', 'MarketSegmentationKey'
             ,COUNT(1), ISNULL(MAX(cnt), 0)
         FROM (SELECT MarketSegmentationKey, COUNT(1) AS cnt FROM dbo.tbl_DIM_MarketSegmentation GROUP BY MarketSegmentationKey HAVING COUNT(1) > 1) x

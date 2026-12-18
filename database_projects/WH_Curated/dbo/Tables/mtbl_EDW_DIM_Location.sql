@@ -1,0 +1,26 @@
+CREATE TABLE [dbo].[mtbl_EDW_DIM_Location] (
+
+	[LocationKey] bigint NULL, 
+	[CMPNY] varchar(8000) NULL, 
+	[Warehouse_ID] varchar(8000) NULL, 
+	[Location_ID] varchar(8000) NULL, 
+	[LocationLabel] varchar(8000) NULL, 
+	[Warehouse_Name] varchar(8000) NULL, 
+	[Site_ID] varchar(8000) NULL, 
+	[Site_Name] varchar(8000) NULL, 
+	[Zone_ID] varchar(8000) NULL, 
+	[AdditionalZone1] varchar(8000) NULL, 
+	[AdditionalZone2] varchar(8000) NULL, 
+	[SortCode] bigint NULL, 
+	[LocationProfile_ID] varchar(8000) NULL, 
+	[LocationProfile_Name] varchar(8000) NULL, 
+	[IsCycleCountable] int NULL, 
+	[LocationFormat] varchar(8000) NULL, 
+	[ProfileLocationType] varchar(8000) NULL, 
+	[IsLicensePlateControlled] int NULL, 
+	[D365_LastCountUTC] datetime2(6) NULL, 
+	[Source] varchar(6) NULL, 
+	[RecordEffectiveStartDate] datetime2(3) NULL, 
+	[RecordEffectiveEndDate] datetime2(3) NULL, 
+	[RecordStatus] int NULL
+);

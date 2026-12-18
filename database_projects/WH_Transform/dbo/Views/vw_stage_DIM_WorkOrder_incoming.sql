@@ -1,6 +1,6 @@
 --use WH_Transform
 
-CREATE     VIEW [dbo].[vw_stage_DIM_WorkOrder_incoming]
+CREATE OR ALTER     VIEW [dbo].[vw_stage_DIM_WorkOrder_incoming]
 AS
 SELECT
     ABS(CAST(CAST(
@@ -25,6 +25,7 @@ SELECT
     ,wt.[ISPARTIALCYCLECOUNTWORK_$label]     AS IsPartialCount
     ,wt.[worktranstype_$label]               AS WorkTransType
     ,wt.[WORKPRIORITY]                       AS WorkPriority
+    ,vcs.[ValidCountStatus]                  AS ValidCountStatus   -- rule is in vw_WorkOrder_ValidCountStatus
 
     ,'D365FO'                                AS Source
     ,CONVERT(datetime2(3), NULL)             AS RecordEffectiveStartDate
@@ -32,6 +33,10 @@ SELECT
     ,CONVERT(int, NULL)                      AS RecordStatus
 
 FROM [WH_Raw].[dbo].[WHSWORKTABLE] wt
+
+LEFT JOIN [WH_Transform].[dbo].[vw_WorkOrder_ValidCountStatus] vcs
+    ON  vcs.[CMPNY]  = wt.[DATAAREAID]
+    AND vcs.[WorkId] = wt.[WORKID]
 
 WHERE wt.[WORKTRANSTYPE] in (10,15)   -- CycleCount work orders and Adjustments only
 
@@ -51,9 +56,11 @@ SELECT
     ,NULL                                    AS IsPartialCount
     ,NULL                                    AS WorkTransType
     ,NULL                                    AS WorkPriority
+    ,NULL                                    AS ValidCountStatus
     ,'D365FO'                                AS Source
     ,NULL                                    AS RecordEffectiveStartDate
     ,NULL                                    AS RecordEffectiveEndDate
     ,NULL                                    AS RecordStatus
 GO
+
 

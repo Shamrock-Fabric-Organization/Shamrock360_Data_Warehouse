@@ -36,6 +36,7 @@ BEGIN
     --        OR ISNULL(Target.IsPartialCount, '')  <> ISNULL(Source.IsPartialCount, '')
     --        OR ISNULL(Target.WorkTransType,  '')  <> ISNULL(Source.WorkTransType,  '')
     --        OR ISNULL(Target.WorkPriority,   0)   <> ISNULL(Source.WorkPriority,   0)
+    --        OR ISNULL(Target.ValidCountStatus,'') <> ISNULL(Source.ValidCountStatus,'')
     --        );
 
     -- Step 3: Identify records with Type 1-only changes
@@ -57,6 +58,7 @@ BEGIN
             OR ISNULL(Target.IsPartialCount, '')  <> ISNULL(Source.IsPartialCount, '')
             OR ISNULL(Target.WorkTransType,  '')  <> ISNULL(Source.WorkTransType,  '')
             OR ISNULL(Target.WorkPriority,   0)   <> ISNULL(Source.WorkPriority,   0)
+            OR ISNULL(Target.ValidCountStatus,'') <> ISNULL(Source.ValidCountStatus,'')
             );
 
     -- Create table with Type 1 changes for insert into final table
@@ -75,6 +77,7 @@ BEGIN
         ,Source.IsPartialCount
         ,Source.WorkTransType
         ,Source.WorkPriority
+        ,Source.ValidCountStatus
         ,Target.Source
         ,Target.RecordEffectiveStartDate
         ,Target.RecordEffectiveEndDate
@@ -113,7 +116,7 @@ BEGIN
     ---- Expire old records (Type 2 — commented out)
     --SELECT [WorkOrderKey],[CMPNY],[WorkId],[WorkCancelledUTC],[WorkStartedUTC]
     --    ,[WorkClosedUTC],[CreatedDateTime],[ModifiedDateTime],[CountWorkStatus]
-    --    ,[WorkCreatedBy],[IsPartialCount],[WorkTransType],[WorkPriority],[Source]
+    --    ,[WorkCreatedBy],[IsPartialCount],[WorkTransType],[WorkPriority],[ValidCountStatus],[Source]
     --    ,[RecordEffectiveStartDate]
     --    ,CAST(GETDATE() AS DATETIME2(3)) AS RecordEffectiveEndDate
     --    ,0 AS RecordStatus
@@ -123,7 +126,7 @@ BEGIN
     ---- New versions of expired records (Type 2 — commented out)
     --SELECT s.[WorkOrderKey],s.[CMPNY],s.[WorkId],s.[WorkCancelledUTC],s.[WorkStartedUTC]
     --    ,s.[WorkClosedUTC],s.[CreatedDateTime],s.[ModifiedDateTime],s.[CountWorkStatus]
-    --    ,s.[WorkCreatedBy],s.[IsPartialCount],s.[WorkTransType],s.[WorkPriority],s.[Source]
+    --    ,s.[WorkCreatedBy],s.[IsPartialCount],s.[WorkTransType],s.[WorkPriority],s.[ValidCountStatus],s.[Source]
     --    ,CAST(GETDATE() AS DATETIME2(3)) AS RecordEffectiveStartDate
     --    ,CAST('2099-12-31 00:00:01.000' AS DATETIME2(3)) AS RecordEffectiveEndDate
     --    ,1 AS RecordStatus
@@ -160,6 +163,7 @@ BEGIN
         ,IsPartialCount
         ,WorkTransType
         ,WorkPriority
+        ,ValidCountStatus
         ,Source
         ,RecordEffectiveStartDate
         ,GETDATE()  AS RecordEffectiveEndDate

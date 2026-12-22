@@ -110,6 +110,7 @@ SELECT
     , ISNULL(dpc.ProductKey, -1) ProductKey
 	, ISNULL(ds.SiteKey, -1) SiteKey
 	, ISNULL(dw.WarehouseKey, -1) WarehouseKey
+	, ISNULL(dl.LocationKey, -1) LocationKey   -- 2026-12-22: added
 	, ISNULL(db.BatchKey, -1) BatchKey
 	, COALESCE(dsn.SerialNumberKey, dsnu.SerialNumberKey, -1) SerialNumberKey
     , COALESCE(dsc.StandardCostKey, dsc2.StandardCostKey, -1) StandardCostKey
@@ -181,6 +182,13 @@ LEFT JOIN WH_Transform.dbo.tbl_DIM_Warehouse dw
 	ON wt.dataareaid = dw.CMPNY
 		AND ID.inventlocationid = dw.Warehouse_ID
 		AND dw.RecordStatus=1
+
+-- 2026-12-22: location dimension, one current row per company + warehouse + location
+LEFT JOIN WH_Transform.dbo.tbl_DIM_Location dl
+	ON wt.dataareaid = dl.CMPNY
+		AND ID.inventlocationid = dl.Warehouse_ID
+		AND wl.[WMSLOCATIONID] = dl.Location_ID
+		AND dl.RecordStatus=1
 
 LEFT JOIN WH_Transform.dbo.tbl_DIM_Batch db
 	ON id.inventbatchid = db.BatchID

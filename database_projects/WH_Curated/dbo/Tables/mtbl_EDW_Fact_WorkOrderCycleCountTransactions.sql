@@ -44,6 +44,7 @@ CREATE TABLE [dbo].[mtbl_EDW_Fact_WorkOrderCycleCountTransactions](
 	[ProductKey] [bigint] NOT NULL,
 	[SiteKey] [bigint] NOT NULL,
 	[WarehouseKey] [bigint] NOT NULL,
+	[LocationKey] [bigint] NOT NULL,
 	[BatchKey] [bigint] NOT NULL,
 	[SerialNumberKey] [bigint] NULL,
 	[StandardCostKey] [bigint] NULL,

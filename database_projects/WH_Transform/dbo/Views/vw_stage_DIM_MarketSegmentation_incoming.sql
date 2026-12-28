@@ -72,6 +72,9 @@ FROM
                     COALESCE(lc.D365_CustomerID, ms.CustomerID),
                     COALESCE(lp.D365_ProductID,  ms.ProductID)
                 ORDER BY
+                    -- 2026-12-23: a row with an Industry first, then one with a SubIndustry
+                    CASE WHEN LTRIM(RTRIM(ms.Industry)) <> '' THEN 0 ELSE 1 END,
+                    CASE WHEN LTRIM(RTRIM(ms.SubIndustry)) <> '' THEN 0 ELSE 1 END,
                     CASE WHEN substring(CustomerID,2,3) in ('001','002') then '101'
                          WHEN substring(CustomerID,2,3) = '101' THEN '301'
                          WHEN substring(CustomerID,2,3) = '201' THEN '501'
@@ -79,7 +82,8 @@ FROM
                          else substring(CustomerID,2,3) end,
                     COALESCE(lc.D365_CustomerID, ms.CustomerID),
                     COALESCE(lp.D365_ProductID,  ms.ProductID),
-                    ms.ProductID
+                    ms.ProductID,
+                    ms.CustomerID  -- 2026-12-23: fixed tie-breaker
             ) AS dedup_rn
             ,lc.D365_CustomerID
             ,lp.D365_ProductID
@@ -91,18 +95,10 @@ FROM
         FROM wh_raw.[dbo].[marketsegmentation] ms
         LEFT JOIN WH_Curated.[dbo].[XREF_Customer_ID] lc
             ON ms.customerid = lc.Apollo_CustomerID
-              AND CASE WHEN substring(ms.CustomerID,2,3) in ('001','002') then '101'
-                  WHEN substring(ms.CustomerID,2,3) = '101' THEN '301'
-                  WHEN substring(ms.CustomerID,2,3) = '201' THEN '501'
-                  WHEN substring(ms.CustomerID,2,3) = '999' THEN '301'
-                  else substring(ms.CustomerID,2,3) end  = lc.Company
+              AND substring(ms.CustomerID,2,3) = lc.Company  -- 2026-12-23: legacy company code, as the XREF holds it (was the mapped code)
         LEFT JOIN WH_Curated.[dbo].[XREF_Product_ID] lp
             ON ms.productid = lp.Apollo_ProductID
-              AND CASE WHEN substring(ms.CustomerID,2,3) in ('001','002') then '101'
-                  WHEN substring(ms.CustomerID,2,3) = '101' THEN '301'
-                  WHEN substring(ms.CustomerID,2,3) = '201' THEN '501'
-                  WHEN substring(ms.CustomerID,2,3) = '999' THEN '301'
-                  else substring(ms.CustomerID,2,3) end  = lp.Company
+              AND substring(ms.CustomerID,2,3) = lp.Company  -- 2026-12-23: legacy company code, as the XREF holds it (was the mapped code)
     ) prelim1
     WHERE dedup_rn = 1
 ) m
@@ -225,35 +221,19 @@ FROM
                         FROM wh_raw.[dbo].[marketsegmentation] ms
                         LEFT JOIN WH_Curated.[dbo].[XREF_Customer_ID] lc
                             ON ms.customerid = lc.Apollo_CustomerID
-                              AND CASE WHEN substring(ms.CustomerID,2,3) in ('001','002') then '101'
-                                  WHEN substring(ms.CustomerID,2,3) = '101' THEN '301'
-                                  WHEN substring(ms.CustomerID,2,3) = '201' THEN '501'
-                                  WHEN substring(ms.CustomerID,2,3) = '999' THEN '301'
-                                  else substring(ms.CustomerID,2,3) end  = lc.Company
+                              AND substring(ms.CustomerID,2,3) = lc.Company  -- 2026-12-23: legacy company code, as the XREF holds it (was the mapped code)
                         LEFT JOIN WH_Curated.[dbo].[XREF_Product_ID] lp
                             ON ms.productid = lp.Apollo_ProductID
-                              AND CASE WHEN substring(ms.CustomerID,2,3) in ('001','002') then '101'
-                                  WHEN substring(ms.CustomerID,2,3) = '101' THEN '301'
-                                  WHEN substring(ms.CustomerID,2,3) = '201' THEN '501'
-                                  WHEN substring(ms.CustomerID,2,3) = '999' THEN '301'
-                                  else substring(ms.CustomerID,2,3) end  = lp.Company
+                              AND substring(ms.CustomerID,2,3) = lp.Company  -- 2026-12-23: legacy company code, as the XREF holds it (was the mapped code)
                     ) prelim1
                     WHERE dedup_rn = 1
                 ) m
                 LEFT JOIN WH_Curated.[dbo].[XREF_Customer_ID] lc
                     ON m.customerid = lc.Apollo_CustomerID
-                        AND CASE WHEN substring(m.CustomerID,2,3) in ('001','002') then '101'
-                            WHEN substring(m.CustomerID,2,3) = '101' THEN '301'
-                            WHEN substring(m.CustomerID,2,3) = '201' THEN '501'
-                            WHEN substring(m.CustomerID,2,3) = '999' THEN '301'
-                            else substring(m.CustomerID,2,3) end  = lc.Company
+                        AND substring(m.CustomerID,2,3) = lc.Company  -- 2026-12-23: legacy company code, as the XREF holds it (was the mapped code)
                 LEFT JOIN WH_Curated.[dbo].[XREF_Product_ID] lp
                     ON m.productid = lp.Apollo_ProductID
-                      AND CASE WHEN substring(m.CustomerID,2,3) in ('001','002') then '101'
-                          WHEN substring(m.CustomerID,2,3) = '101' THEN '301'
-                          WHEN substring(m.CustomerID,2,3) = '201' THEN '501'
-                          WHEN substring(m.CustomerID,2,3) = '999' THEN '301'
-                          else substring(m.CustomerID,2,3) end  = lp.Company
+                      AND substring(m.CustomerID,2,3) = lp.Company  -- 2026-12-23: legacy company code, as the XREF holds it (was the mapped code)
                 )
               )
 
@@ -289,18 +269,10 @@ FROM
               FROM wh_raw.[dbo].[marketsegmentation] ms
               LEFT JOIN WH_Curated.[dbo].[XREF_Customer_ID] lc
                   ON ms.customerid = lc.Apollo_CustomerID
-                      AND CASE WHEN substring(ms.CustomerID,2,3) in ('001','002') then '101'
-                          WHEN substring(ms.CustomerID,2,3) = '101' THEN '301'
-                          WHEN substring(ms.CustomerID,2,3) = '201' THEN '501'
-                          WHEN substring(ms.CustomerID,2,3) = '999' THEN '301'
-                          else substring(ms.CustomerID,2,3) end  = lc.Company
+                      AND substring(ms.CustomerID,2,3) = lc.Company  -- 2026-12-23: legacy company code, as the XREF holds it (was the mapped code)
               LEFT JOIN WH_Curated.[dbo].[XREF_Product_ID] lp
                   ON ms.productid  = lp.Apollo_ProductID
-                       AND CASE WHEN substring(ms.CustomerID,2,3) in ('001','002') then '101'
-                          WHEN substring(ms.CustomerID,2,3) = '101' THEN '301'
-                          WHEN substring(ms.CustomerID,2,3) = '201' THEN '501'
-                          WHEN substring(ms.CustomerID,2,3) = '999' THEN '301'
-                          else substring(ms.CustomerID,2,3) end  = lp.Company
+                       AND substring(ms.CustomerID,2,3) = lp.Company  -- 2026-12-23: legacy company code, as the XREF holds it (was the mapped code)
          ) legacy
           WHERE legacy.CMPNY      = mms.cmpny
             AND legacy.CustomerID = mms.customerid

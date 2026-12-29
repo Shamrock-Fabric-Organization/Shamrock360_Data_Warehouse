@@ -252,7 +252,7 @@ Union ALL
 	, COALESCE(de2.EmployeeKey, deo.EmployeeKey, -1) as [CustAcct_EmployeeKey]
 	, -1 as [SalesTaker_EmployeeKey]
 	, ISNULL(dw.WarehouseKey, -1) WarehouseKey
-	, -1 as [SalesOrderKey]
+	, ISNULL(dso.SalesOrderKey, -1) as [SalesOrderKey]
 	,null as [OnHold]
 	,null as [OrderOnHold]
 	,null as [HoldCode]
@@ -432,6 +432,12 @@ LEFT JOIN (SELECT *
 		AND dpc.Record_Status=1
 		AND dpc.rn = 1
 		 
+-- 2026-12-28: legacy sales order key from the sales order dimension (company + order number, legacy rows only).
+LEFT JOIN dbo.mtbl_EDW_Dim_SalesOrder dso
+	ON dso.CMPNY = CASE WHEN s.Cmpny in ('001','002') then '101' WHEN s.Cmpny = '101' THEN '301' WHEN s.Cmpny = '201' THEN '501' WHEN s.CMPNY = '999' THEN '301' else s.Cmpny end
+		AND dso.SalesOrderId = UPPER(LTRIM(RTRIM(s.[Order No])))
+		AND dso.Source = 'Legacy'
+
 LEFT JOIN mtbl_EDW_DIM_Legal_Entity dle
 	ON CASE WHEN s.Cmpny in ('001','002') then '101' 
 		 WHEN s.Cmpny = '101' THEN '301'  
@@ -689,7 +695,7 @@ SELECT  ABS(CAST(CAST(
 	, COALESCE(de2.EmployeeKey, deo.EmployeeKey, -1) as [CustAcct_EmployeeKey]
 	, -1 as [SalesTaker_EmployeeKey]
 	, ISNULL(dw.WarehouseKey, -1) WarehouseKey
-	,-1 as [SalesOrderKey]
+	,ISNULL(dso.SalesOrderKey, -1) as [SalesOrderKey]
 	,null as [OnHold]
 	,null as [OrderOnHold]
 	,null as [HoldCode]
@@ -942,6 +948,12 @@ LEFT JOIN (SELECT *
 		AND dpc2.rn = 1
 		AND dpc.ProductKey IS NULL
 
+-- 2026-12-28: legacy sales order key from the sales order dimension (company + order number, legacy rows only).
+LEFT JOIN dbo.mtbl_EDW_Dim_SalesOrder dso
+	ON dso.CMPNY = CASE WHEN f.Cmpny in ('001','002') then '101' WHEN f.Cmpny = '101' THEN '301' WHEN f.Cmpny = '201' THEN '501' WHEN f.CMPNY = '999' THEN '301' else f.Cmpny end
+		AND dso.SalesOrderId = UPPER(LTRIM(RTRIM(f.[Order No])))
+		AND dso.Source = 'Legacy'
+
 LEFT JOIN mtbl_EDW_DIM_Legal_Entity dle
 	ON CASE WHEN f.Cmpny in ('001','002') then '101' 
 		 WHEN f.Cmpny = '101' THEN '301'  
@@ -1169,7 +1181,7 @@ SELECT  ABS(CAST(CAST(
 	, COALESCE(de2.EmployeeKey, deo.EmployeeKey, -1) as [CustAcct_EmployeeKey]
 	, -1 as [SalesTaker_EmployeeKey]
 	, ISNULL(dw.WarehouseKey, -1) WarehouseKey
-	,-1 as [SalesOrderKey]
+	,ISNULL(dso.SalesOrderKey, -1) as [SalesOrderKey]
 	,null as [OnHold]
 	,null as [OrderOnHold]
 	,null as [HoldCode]
@@ -1355,6 +1367,12 @@ LEFT JOIN (SELECT *
 		AND dpc2.Record_Status=1
 		AND dpc2.rn = 1
 		AND dpc.ProductKey IS NULL
+
+-- 2026-12-28: legacy sales order key from the sales order dimension (company + order number, legacy rows only).
+LEFT JOIN dbo.mtbl_EDW_Dim_SalesOrder dso
+	ON dso.CMPNY = '501'
+		AND dso.SalesOrderId = UPPER(LTRIM(RTRIM(f.[Order No])))
+		AND dso.Source = 'Legacy'
 
 LEFT JOIN mtbl_EDW_DIM_Legal_Entity dle
 	ON '501' = dle.CMPNY  --Changed from 201 to 501 for D365
@@ -1965,7 +1983,7 @@ SELECT  ABS(CAST(CAST(
 	, COALESCE(de2.EmployeeKey, deo.EmployeeKey, -1) as [CustAcct_EmployeeKey]
 	, -1 as [SalesTaker_EmployeeKey]
 	, ISNULL(dw.WarehouseKey, -1) WarehouseKey
-	,-1 as [SalesOrderKey]
+	,ISNULL(dso.SalesOrderKey, -1) as [SalesOrderKey]
 	,null as [OnHold]
 	,null as [OrderOnHold]
 	,null as [HoldCode]
@@ -2150,6 +2168,12 @@ LEFT JOIN (SELECT *
 		AND dpc2.Record_Status=1
 		AND dpc2.rn = 1
 		AND dpc.ProductKey IS NULL
+
+-- 2026-12-28: legacy sales order key from the sales order dimension (company + order number, legacy rows only).
+LEFT JOIN dbo.mtbl_EDW_Dim_SalesOrder dso
+	ON dso.CMPNY = '501'
+		AND dso.SalesOrderId = UPPER(LTRIM(RTRIM(f.[Order No])))
+		AND dso.Source = 'Legacy'
 
 LEFT JOIN mtbl_EDW_DIM_Legal_Entity dle
 	ON '501' = dle.CMPNY  --Changed from 201 to 501 for D365
@@ -2571,7 +2595,7 @@ SELECT  ABS(CAST(CAST(
 	, COALESCE(de2.EmployeeKey, deo.EmployeeKey, -1) as [CustAcct_EmployeeKey]
 	, -1 as [SalesTaker_EmployeeKey]
 	, ISNULL(dw.WarehouseKey, -1) WarehouseKey
-	,-1 as [SalesOrderKey]
+	,ISNULL(dso.SalesOrderKey, -1) as [SalesOrderKey]
 	,null as [OnHold]
 	,null as [OrderOnHold]
 	,null as [HoldCode]
@@ -2840,6 +2864,12 @@ LEFT JOIN (SELECT *
 		AND dpc2.rn = 1
 		AND dpc.ProductKey IS NULL
 
+-- 2026-12-28: legacy sales order key from the sales order dimension (company + order number, legacy rows only).
+LEFT JOIN dbo.mtbl_EDW_Dim_SalesOrder dso
+	ON dso.CMPNY = CASE WHEN f.Cmpny in ('001','002') then '101' WHEN f.Cmpny = '101' THEN '301' WHEN f.Cmpny = '201' THEN '501' WHEN f.CMPNY = '999' THEN '301' else f.Cmpny end
+		AND dso.SalesOrderId = UPPER(LTRIM(RTRIM(f.[Order No])))
+		AND dso.Source = 'Legacy'
+
 LEFT JOIN mtbl_EDW_DIM_Legal_Entity dle
 	ON CASE WHEN f.Cmpny in ('001','002') then '101' 
 		 WHEN f.Cmpny = '101' THEN '301'  
@@ -3067,7 +3097,7 @@ SELECT  ABS(CAST(CAST(
 	, COALESCE(de2.EmployeeKey, deo.EmployeeKey, -1) as [CustAcct_EmployeeKey]
 	, -1 as [SalesTaker_EmployeeKey]
 	, ISNULL(dw.WarehouseKey, -1) WarehouseKey
-	,-1 as [SalesOrderKey]
+	,ISNULL(dso.SalesOrderKey, -1) as [SalesOrderKey]
 	,null as [OnHold]
 	,null as [OrderOnHold]
 	,null as [HoldCode]
@@ -3253,6 +3283,12 @@ LEFT JOIN (SELECT *
 		AND dpc2.Record_Status=1
 		AND dpc2.rn = 1
 		AND dpc.ProductKey IS NULL
+
+-- 2026-12-28: legacy sales order key from the sales order dimension (company + order number, legacy rows only).
+LEFT JOIN dbo.mtbl_EDW_Dim_SalesOrder dso
+	ON dso.CMPNY = '501'
+		AND dso.SalesOrderId = UPPER(LTRIM(RTRIM(f.[Order No])))
+		AND dso.Source = 'Legacy'
 
 LEFT JOIN mtbl_EDW_DIM_Legal_Entity dle
 	ON '501' = dle.CMPNY  --Changed from 201 to 501 for D365

@@ -40,6 +40,56 @@ own_emp_tr AS (
 	WHERE e.RecordStatus = 1
 	GROUP BY e.Personnel_Number
 	HAVING COUNT(*) = 1
+),
+-- 2026-12-30: one employee row per personnel number for the budget EmployeeKey (branches 2 and 3). A person with a closed and a current record repeated every budget line.
+-- The current record (RecordStatus 1) comes first, then the latest end and start date. A person with only closed records keeps a key.
+one_emp_cur AS (
+	SELECT r.Personnel_Number, r.EmployeeKey
+	FROM (
+		SELECT e.Personnel_Number, e.EmployeeKey
+			, ROW_NUMBER() OVER (PARTITION BY e.Personnel_Number
+				ORDER BY CASE WHEN e.RecordStatus = 1 THEN 0 ELSE 1 END, e.RecordEffectiveEndDate DESC, e.RecordEffectiveStartDate DESC, e.EmployeeKey) AS rn
+		FROM WH_Curated.dbo.mtbl_EDW_DIM_Employee e
+	) r
+	WHERE r.rn = 1
+),
+one_emp_tr AS (
+	SELECT r.Personnel_Number, r.EmployeeKey
+	FROM (
+		SELECT e.Personnel_Number, e.EmployeeKey
+			, ROW_NUMBER() OVER (PARTITION BY e.Personnel_Number
+				ORDER BY CASE WHEN e.RecordStatus = 1 THEN 0 ELSE 1 END, e.RecordEffectiveEndDate DESC, e.RecordEffectiveStartDate DESC, e.EmployeeKey) AS rn
+		FROM dbo.tbl_DIM_Employee e
+	) r
+	WHERE r.rn = 1
+),
+-- 2026-12-30: one product cross reference row per legacy product and mapped company (branch 2). The same code under company 001 and 002 repeated the budget line.
+one_xref_prod AS (
+	SELECT r.Apollo_ProductID, r.Map_Company, r.D365_ProductID, r.To_Company_D365
+	FROM (
+		SELECT x.Apollo_ProductID
+			, CASE WHEN x.Company in ('001','002') then '101' WHEN x.Company = '101' THEN '301' WHEN x.Company = '201' THEN '501' WHEN x.Company = '999' THEN '301' else x.Company end AS Map_Company
+			, x.D365_ProductID, x.To_Company_D365
+			, ROW_NUMBER() OVER (PARTITION BY x.Apollo_ProductID, CASE WHEN x.Company in ('001','002') then '101' WHEN x.Company = '101' THEN '301' WHEN x.Company = '201' THEN '501' WHEN x.Company = '999' THEN '301' else x.Company end
+				ORDER BY x.Company, x.D365_ProductID, x.To_Company_D365) AS rn
+		FROM WH_Curated.[dbo].[XREF_Product_ID] x
+	) r
+	WHERE r.rn = 1
+),
+-- 2026-12-30: legacy standard cost (branch 1). A D365 product can have one cost per legacy product code. One row per product, company and legacy code;
+-- Cost_Rows is the number of legacy codes with a cost for the product and company. The join below uses the legacy code only when Cost_Rows is above 1.
+one_cost_leg AS (
+	SELECT r.StandardCostKey, r.Product_ID, r.CMPNY, r.Legacy_Code
+		, COUNT(*) OVER (PARTITION BY r.Product_ID, r.CMPNY) AS Cost_Rows
+	FROM (
+		SELECT s.StandardCostKey, s.Product_ID, s.CMPNY, trim(s.LegacyProductCode) AS Legacy_Code
+			, ROW_NUMBER() OVER (PARTITION BY s.Product_ID, s.CMPNY, trim(s.LegacyProductCode)
+				ORDER BY s.TotalCost, s.Direct_Material_Cost_Standard, s.Packaging_Cost_Standard, s.Direct_Labor_Cost_Standard
+					, s.Direct_Utility_Cost_Standard, s.Overhead_Warehouse_Cost_Standard, s.Outside_Processing_Cost_Standard, s.StandardCostKey) AS rn
+		FROM WH_Curated.dbo.mtbl_EDW_Dim_StandardCost s
+		WHERE s.Source <> 'D365FO'
+	) r
+	WHERE r.rn = 1
 )
 
 SELECT b.[CMPNY]
@@ -129,11 +179,15 @@ LEFT JOIN WH_Raw.dbo.vwExchangeRate erTxnCNY
 --LEFT JOIN WH_Transform.dbo.tbl_DIM_Product dp
 --	ON b.[ProductKey] = dp.ProductKey
 		
-LEFT JOIN WH_Curated.dbo.mtbl_EDW_Dim_StandardCost dsc
+-- 2026-12-30: one cost row per budget line. With one legacy cost for the product the join is as before. With several, the legacy code after '---'
+-- in CPCID_Legacy must equal the cost's legacy code; no match gives -1. The filter Source <> 'D365FO' is now inside one_cost_leg.
+LEFT JOIN one_cost_leg dsc
 	ON b.[ProductID] = dsc.Product_ID
 		AND b.CMPNY = dsc.CMPNY
 		--AND dp.DefaultInventorySiteID = dsc.siteid
-		AND dsc.Source <> 'D365FO'
+		AND (dsc.Cost_Rows = 1
+			OR (CHARINDEX('---', trim(b.CPCID_Legacy)) > 0
+				AND SUBSTRING(trim(b.CPCID_Legacy), CHARINDEX('---', trim(b.CPCID_Legacy)) + 3, 8000) = dsc.Legacy_Code))
 
 -- 2026-12-08: joins for CustAcct_EmployeeKey (branch 1). Sales legacy owner rule: de2 = account dimension Salesman_ID -> employee; deo = legacy account (tbl_DIM_Accounts) -> vw_Legacy_Salesman_Resolution -> employee. CustTable is not read for legacy rows, as in Sales.
 LEFT JOIN own_emp_cur leg_de2
@@ -197,13 +251,10 @@ SELECT CONVERT(varchar(20), b.CMPNY) CMPNY
 
 FROM WH_Raw.dbo.Budget_2026 b
 
- left join WH_Curated.[dbo].[XREF_Product_ID] X 
+-- 2026-12-30: one cross reference row per product and company (one_xref_prod).
+ left join one_xref_prod X 
 	ON b.ProductID = x.Apollo_ProductID  
-	  AND b.Cmpny = CASE WHEN x.Company in ('001','002') then '101' 
-						 WHEN x.Company = '101' THEN '301'  
-						 WHEN x.Company = '201' THEN '501'
-						 WHEN x.Company = '999' THEN '301'
-						 else x.Company end
+	  AND b.Cmpny = x.Map_Company
 	  --AND case when b.Cmpny = '002' then '001' else b.Cmpny end = X.Company  --case statement not used as the XRef has the legacy company values = X.Company
 
  left join WH_Curated.[dbo].[XREF_Customer_ID] y 
@@ -229,7 +280,8 @@ LEFT JOIN WH_Curated.dbo.mtbl_EDW_DIM_Legal_Entity dle
 	ON b.Cmpny = dle.CMPNY
 		AND dle.RecordStatus=1
 
-LEFT JOIN WH_Curated.dbo.mtbl_EDW_DIM_Employee de
+-- 2026-12-30: one employee row per personnel number (one_emp_cur).
+LEFT JOIN one_emp_cur de
 	ON dcc.Salesman_ID = de.Personnel_Number
 
 LEFT JOIN WH_Curated.dbo.mtbl_EDW_DIM_MarketSegmentation dmsc
@@ -314,7 +366,8 @@ LEFT JOIN dbo.tbl_DIM_Customer dcc
 		AND b.Cmpny = dcc.CMPNY
 		AND dcc.RecordStatus=1
 
-LEFT JOIN dbo.tbl_DIM_Employee de
+-- 2026-12-30: one employee row per personnel number (one_emp_tr).
+LEFT JOIN one_emp_tr de
 	ON dcc.Salesman_ID = de.Personnel_Number
 
 LEFT JOIN dbo.tbl_DIM_MarketSegmentation dmsc
@@ -334,5 +387,6 @@ LEFT JOIN dbo.tbl_Dim_StandardCost dsc
 		AND dpc.DefaultInventorySiteID = dsc.siteid
 		AND b.[Date] between dsc.activationdate and dsc.enddate --dsc.RecordEffectiveStartDate and dsc.RecordEffectiveEndDate
 where model = 'Budget'
+GO
 
 
